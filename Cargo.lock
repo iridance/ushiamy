@@ -267,6 +267,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "ushiamy-e2e"
 version = "0.1.5"
 dependencies = [
+ "ushiamy-engine",
  "ushiamy-shared",
  "windows",
  "windows-core",

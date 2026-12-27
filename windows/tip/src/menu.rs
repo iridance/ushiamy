@@ -93,6 +93,7 @@ fn items(service: &Service) -> Vec<Item> {
                 },
             ],
         ),
+        toggle("自動完成（試驗）\tTab", Switch::Suggest, s.suggest),
     ]);
     if tables::setup().is_some() {
         out.extend([

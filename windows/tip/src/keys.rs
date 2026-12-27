@@ -54,6 +54,7 @@ pub fn translate(wparam: WPARAM, lparam: LPARAM, lowercase: bool) -> Option<Key>
         VK_DOWN | VK_RIGHT => Key::Next,
         VK_PRIOR => Key::PageUp,
         VK_NEXT => Key::PageDown,
+        VK_TAB if !is_down(VK_SHIFT) => Key::Tab,
         VK_TAB | VK_HOME | VK_END | VK_DELETE | VK_INSERT => Key::Inert,
         VK_PACKET | VK_PROCESSKEY => return None,
         VIRTUAL_KEY(0x41..=0x5a) => {

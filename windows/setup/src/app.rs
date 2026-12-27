@@ -563,6 +563,8 @@ fn install(tables: Option<&Compiled>) -> Res {
     // 輸入法選單的匯入與自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
     let (setup, program) = (app.join(SETUP), fs::read(env::current_exe()?)?);
     fs::write(&setup, &program)?;
+    // 自動完成的詞庫採 MIT 授權，散布時要附上聲明
+    fs::write(app.join("LICENSE-McBopomofo.txt"), include_bytes!("../../../engine/data/LICENSE-McBopomofo.txt"))?;
     register::register(&x64, &x86)?;
     let size = DLL_X64.len() + DLL_X86.len() + program.len();
     register::add_app(&root()?, &setup, (size / 1024) as u32)?;

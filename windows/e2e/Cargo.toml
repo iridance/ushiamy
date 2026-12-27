@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+ushiamy-engine.workspace = true
 ushiamy-shared.workspace = true
 windows-core.workspace = true
 windows = { workspace = true, features = [

@@ -387,6 +387,39 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             h.check("滑鼠點選", after.ends_with('對') && after.len() < before.len() + 3, true);
         }
 
+        // 自動完成：字碼由字根表查出，不寫死官方字碼
+        let table = Table::load(&tables, Lang::Traditional);
+        let code = |c: &str| table.shortest_code(c).unwrap();
+        let first = |c: &str| table.exact(&code(c))[0] == c;
+        assert!(first("高") && first("麗"));
+        let start = format!("{} {} ", code("高"), code("麗"));
+        let root = code("菜")[..1].to_string();
+        h.type_keys(&format!("{start}{root}"));
+        let before = h.text();
+        h.press(VK_TAB, false);
+        h.check("預設沒有自動完成", h.text(), before);
+        h.type_keys("\x1b");
+        write("Suggest", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.type_keys(&format!("{start}{root}"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        h.pump();
+        h.check("建議時有候選窗", candidates().is_some(), true);
+        capture(&out.join("suggest.bmp"));
+        h.check("Tab 有被攔截", h.press(VK_TAB, false), true);
+        h.check("Tab 採用建議", h.text().ends_with("高麗菜"), true);
+        h.check("採用後候選窗消失", candidates().is_none(), true);
+        h.check("閒置時 Tab 交給應用程式", h.press(VK_TAB, false), false);
+        h.type_keys(&start);
+        h.press(VK_LEFT, false); // 游標移動後，前文不算數
+        h.type_keys(&root);
+        let before = h.text();
+        h.press(VK_TAB, false);
+        h.check("移動游標後不建議", h.text(), before);
+        h.type_keys("\x1b");
+        write("Suggest", 0).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+
         // 舊版的設定在登錄檔：沿用，並在下次修改時搬進共用的檔案
         let settings = home.join(".ushiamy").join("settings.txt");
         let saved = std::fs::read(&settings).unwrap();
@@ -476,7 +509,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             // 切換模式：第 4 項 → 日文
             let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
-            h.check("選單有開啟", labels.len(), 16);
+            h.check("選單有開啟", labels.len(), 17);
             h.types("fqo ", "畑");
             h.types(",,t", "");
             h.types("oek ", "嘸");
@@ -486,10 +519,10 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             menu([vec![down; 6], vec![right, down, enter]].concat(), Some(shot.clone()));
             h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
             h.check("選單跟隨系統深色", brightness(&shot) < 128, true);
-            // 設定程式：第 12 項套用自訂詞
+            // 設定程式：第 13 項套用自訂詞
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
             let _ = std::fs::remove_file(&record);
-            menu([vec![down; 12], vec![enter]].concat(), None);
+            menu([vec![down; 13], vec![enter]].concat(), None);
             let ran = (0..50).find_map(|_| {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())

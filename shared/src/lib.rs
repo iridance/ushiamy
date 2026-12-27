@@ -31,6 +31,8 @@ pub struct Settings {
     pub show_hints: bool,
     /// 在候選字旁提示注音
     pub show_phonetics: bool,
+    /// 自動完成：顯示建議的詞，按 Tab 採用
+    pub suggest: bool,
     /// 候選字大小（DIP）
     pub font_size: u32,
 }
@@ -43,6 +45,7 @@ impl Default for Settings {
             shift_lowercase: false,
             show_hints: true,
             show_phonetics: false,
+            suggest: false,
             font_size: 18,
         }
     }
@@ -56,15 +59,17 @@ pub enum Switch {
     ShiftLowercase,
     ShowHints,
     ShowPhonetics,
+    Suggest,
 }
 
 impl Switch {
-    pub const ALL: [Switch; 5] = [
+    pub const ALL: [Switch; 6] = [
         Switch::CapsToggle,
         Switch::DefaultChinese,
         Switch::ShiftLowercase,
         Switch::ShowHints,
         Switch::ShowPhonetics,
+        Switch::Suggest,
     ];
 
     pub fn name(self) -> &'static str {
@@ -74,6 +79,7 @@ impl Switch {
             Switch::ShiftLowercase => "ShiftLowercase",
             Switch::ShowHints => "ShowHints",
             Switch::ShowPhonetics => "ShowPhonetics",
+            Switch::Suggest => "Suggest",
         }
     }
 
@@ -84,6 +90,7 @@ impl Switch {
             Switch::ShiftLowercase => "Shift+字母輸出小寫英文",
             Switch::ShowHints => "提示簡碼",
             Switch::ShowPhonetics => "提示注音",
+            Switch::Suggest => "自動完成（按 Tab 採用，試驗中，只有 Windows 版的繁體模式）",
         }
     }
 }
@@ -99,6 +106,7 @@ impl Settings {
             shift_lowercase: flag(Switch::ShiftLowercase, d.shift_lowercase),
             show_hints: flag(Switch::ShowHints, d.show_hints),
             show_phonetics: flag(Switch::ShowPhonetics, d.show_phonetics),
+            suggest: flag(Switch::Suggest, d.suggest),
             font_size: read("FontSize").unwrap_or(d.font_size).clamp(12, 48),
         }
     }
@@ -110,6 +118,7 @@ impl Settings {
             Switch::ShiftLowercase => self.shift_lowercase = on,
             Switch::ShowHints => self.show_hints = on,
             Switch::ShowPhonetics => self.show_phonetics = on,
+            Switch::Suggest => self.suggest = on,
         }
     }
 
@@ -120,6 +129,7 @@ impl Settings {
             Switch::ShiftLowercase => self.shift_lowercase,
             Switch::ShowHints => self.show_hints,
             Switch::ShowPhonetics => self.show_phonetics,
+            Switch::Suggest => self.suggest,
         }
     }
 }
