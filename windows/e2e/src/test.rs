@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
@@ -10,6 +11,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::TextServices::*;
@@ -131,6 +133,15 @@ fn candidates() -> Option<HWND> {
             last = Some(hwnd);
         }
         None
+    }
+}
+
+static MOVES: AtomicUsize = AtomicUsize::new(0);
+
+/// 計算候選窗移動或改變大小的次數
+unsafe extern "system" fn count_moves(_: HWINEVENTHOOK, _: u32, hwnd: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW.0 && candidates() == Some(hwnd) {
+        MOVES.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -347,6 +358,17 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(200));
         h.pump();
         capture(&out.join("candidates.bmp"));
+        let hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None,
+            Some(count_moves), GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+        h.check("監看候選窗位置", hook.is_invalid(), false);
+        for key in [VK_DOWN, VK_DOWN, VK_UP] {
+            h.press(key, false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        h.pump();
+        h.check("上下移動選取時候選窗不動", MOVES.load(Ordering::Relaxed), 0);
+        capture(&out.join("moved.bmp"));
+        let _ = UnhookWinEvent(hook);
         h.type_keys("\x1b");
         h.check("候選窗消失", candidates().is_none(), true);
         h.type_keys("feba");

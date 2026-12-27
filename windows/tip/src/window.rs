@@ -159,13 +159,16 @@ impl CandidateWindow {
             let dark = BOOL::from(Colors::current().dark);
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
 
+            let monitor = MonitorFromRect(&caret, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(MonitorFromRect(&caret, MONITOR_DEFAULTTONEAREST), &mut info);
+            let _ = GetMonitorInfoW(monitor, &mut info);
             let work = info.rcWork;
-            // 先移到目標螢幕，DPI 才會是那個螢幕的
-            SetWindowPos(hwnd, None, caret.left.clamp(work.left, work.right - 1),
-                caret.bottom.clamp(work.top, work.bottom - 1), 0, 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)?;
+            // 先移到目標螢幕，DPI 才會是那個螢幕的。已顯示在該螢幕時不可多移這一次，否則畫面會閃動
+            if !IsWindowVisible(hwnd).as_bool() || MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != monitor {
+                SetWindowPos(hwnd, None, caret.left.clamp(work.left, work.right - 1),
+                    caret.bottom.clamp(work.top, work.bottom - 1), 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)?;
+            }
             let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
             let m = self.inner.measure(&model)?;
             let (w, h) = ((m.width * scale).ceil() as i32, (m.height * scale).ceil() as i32);
@@ -252,7 +255,9 @@ impl Inner {
             let mut slot = self.target.borrow_mut();
             let target = match slot.take() {
                 Some(t) => {
-                    t.Resize(&pixels)?;
+                    if t.GetPixelSize() != pixels {
+                        t.Resize(&pixels)?;
+                    }
                     t
                 }
                 None => self.d2d.CreateHwndRenderTarget(

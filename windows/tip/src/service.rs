@@ -376,11 +376,17 @@ impl Service_Impl {
         };
         unsafe {
             let range = composition.GetRange()?;
-            range.SetText(ec, 0, &wide(code))?;
-            if let Ok(p) = context.GetProperty(&GUID_PROP_ATTRIBUTE) {
-                let _ = p.SetValue(ec, &range, &VARIANT::from(self.attribute.get() as i32));
+            let code = wide(code);
+            // 只移動選取時字根不變：重寫會讓應用程式重新排版，候選窗可能暫時跳到別處
+            let (mut now, mut len) = (vec![0u16; code.len() + 1], 0);
+            let same = range.GetText(ec, 0, &mut now, &mut len).is_ok() && now[..len as usize] == code[..];
+            if !same {
+                range.SetText(ec, 0, &code)?;
+                if let Ok(p) = context.GetProperty(&GUID_PROP_ATTRIBUTE) {
+                    let _ = p.SetValue(ec, &range, &VARIANT::from(self.attribute.get() as i32));
+                }
+                move_caret_to_end(context, ec, &range)?;
             }
-            move_caret_to_end(context, ec, &range)?;
         }
         self.show_candidates(context, ec)
     }
