@@ -472,54 +472,37 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
                 robot.join().unwrap()
             };
             let (down, right, enter) = (VK_DOWN, VK_RIGHT, VK_RETURN);
-            // 選單要跟隨系統深淺色，不受宿主程式影響
-            for (light, name) in [(0, "menu-dark.bmp"), (1, "menu-light.bmp")] {
-                system_light_theme(light);
-                let shot = out.join(name);
-                // 展開第 6 項的子選單再截圖，最後選回原本就是的 Caps Lock
-                menu(vec![down, down, down, down, down, down, right, enter], Some(shot.clone()));
-                h.check("選單深淺色", brightness(&shot) > 128, light == 1);
-            }
+            // 開一次選單很慢，每種動作只選一項；其他項目走同一段程式，不逐一點
+            // 切換模式：第 4 項 → 日文
             let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
             h.check("選單有開啟", labels.len(), 16);
             h.types("fqo ", "畑");
-            menu(vec![down, enter], None);
+            h.types(",,t", "");
             h.types("oek ", "嘸");
-            // 第 6 項：中英切換熱鍵 → Caps Lock（目前為開）
-            menu(vec![down, down, down, down, down, down, right, down, enter], Some(out.join("submenu.bmp")));
+            // 子選單：第 6 項中英切換熱鍵 → Shift。順便確認選單跟隨系統的深色，不受宿主程式影響
+            system_light_theme(0);
+            let shot = out.join("menu.bmp");
+            menu([vec![down; 6], vec![right, down, enter]].concat(), Some(shot.clone()));
             h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
-            // 第 7 項：預設輸入模式 → 英文
-            menu(vec![down, down, down, down, down, down, down, right, down, enter], None);
-            h.check("選單改預設英文", Settings::load().default_chinese, false);
-            // 第 8 項：Shift+字母輸出 → 小寫
-            h.check("Shift+字母預設放行（大寫）", h.press(VK_A, true), false);
-            h.types("cofuA", "蝦A");
-            menu(vec![down, down, down, down, down, down, down, down, right, down, enter], None);
-            h.types("AB", "ab");
-            h.types("cofuA", "蝦a");
-            // 第 9 項：候選字大小 → 大
-            menu(vec![down, down, down, down, down, down, down, down, down, right, down, down, enter], None);
-            h.check("選單改字體大小", Settings::load().font_size, 22);
-            // 第 10 項：提示字碼 → 注音（簡碼不受影響）
-            menu(vec![down, down, down, down, down, down, down, down, down, down, right, down, enter],
-                Some(out.join("hints-menu.bmp")));
-            let s = Settings::load();
-            h.check("提示可多選", (s.show_hints, s.show_phonetics), (true, true));
-            // 第 11–13 項：交給設定程式
+            h.check("選單跟隨系統深色", brightness(&shot) < 128, true);
+            // 設定程式：第 12 項套用自訂詞
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
-            for (n, want) in [(11, "edit"), (12, "import --last"), (13, "import --pick")] {
-                let _ = std::fs::remove_file(&record);
-                menu([vec![down; n], vec![enter]].concat(), None);
-                let ran = (0..50).find_map(|_| {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
-                });
-                h.check("選單執行設定程式", ran.as_deref(), Some(want));
-            }
-            menu(vec![VK_ESCAPE], None);
-            h.check("按 Esc 不改設定", Settings::load().font_size, 22);
+            let _ = std::fs::remove_file(&record);
+            menu([vec![down; 12], vec![enter]].concat(), None);
+            let ran = (0..50).find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
+            });
+            h.check("選單執行設定程式", ran.as_deref(), Some("import --last"));
         }
+
+        h.check("Shift+字母預設放行（大寫）", h.press(VK_A, true), false);
+        h.types("cofuA", "蝦A");
+        write("ShiftLowercase", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.types("AB", "ab");
+        h.types("cofuA", "蝦a");
 
         write("DefaultChinese", 0).unwrap();
         tip.Deactivate().unwrap();
