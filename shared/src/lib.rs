@@ -96,8 +96,8 @@ impl Switch {
             Switch::ShiftLowercase => "Shift+字母輸出小寫英文",
             Switch::ShowHints => "提示簡碼",
             Switch::ShowPhonetics => "提示注音",
-            Switch::Suggest => "自動完成（按 Tab 採用，試驗中，只有 Windows 版的繁體模式）",
-            Switch::Learn => "自動完成從打字內容學習（試驗中，只存在這台電腦）",
+            Switch::Suggest => "自動完成（按 Tab 採用，beta，只有 Windows 版的繁體模式）",
+            Switch::Learn => "自動完成從打字內容學習（beta，只存在這台電腦）",
         }
     }
 }

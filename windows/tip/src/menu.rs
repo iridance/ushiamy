@@ -93,7 +93,7 @@ fn items(service: &Service) -> Vec<Item> {
                 },
             ],
         ),
-        Item::Sub("自動完成（試驗）", {
+        Item::Sub("自動完成 (beta)", {
             let mut sub = vec![
                 toggle("顯示建議\tTab", Switch::Suggest, s.suggest),
                 toggle("從打字內容學習", Switch::Learn, s.learn),
