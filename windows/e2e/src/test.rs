@@ -1,4 +1,6 @@
-use ushiamy_shared::{CLSID_SERVICE, SETUP, Settings, Switch, write};
+use ushiamy_engine::learn::{self, LEARNED};
+use ushiamy_engine::{Lang, Table};
+use ushiamy_shared::{CLSID_SERVICE, SETUP, Settings, Switch, learn_dir, write};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::Path;
@@ -287,7 +289,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
-        // 設定導到測試用的位置，不碰使用者自己的
+        // 設定與學習資料也導到測試用的位置，不碰使用者自己的
         let home = Path::new(&dll.to_string()).with_extension("home");
         let _ = std::fs::remove_dir_all(&home);
         std::env::set_var("USERPROFILE", &home);
@@ -387,19 +389,112 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             h.check("滑鼠點選", after.ends_with('對') && after.len() < before.len() + 3, true);
         }
 
-        // 舊版的設定在登錄檔：沿用，並在下次修改時搬進共用的檔案
+        // 自動完成：字碼由字根表查出，不寫死官方字碼
+        let table = Table::load(&tables, Lang::Traditional);
+        let code = |c: &str| table.shortest_code(c).unwrap();
+        let first = |c: &str| table.exact(&code(c))[0] == c;
+        assert!(first("高") && first("麗"));
+        let start = format!("{} {} ", code("高"), code("麗"));
+        let root = code("菜")[..1].to_string();
+        h.type_keys(&format!("{start}{root}"));
+        let before = h.text();
+        h.press(VK_TAB, false);
+        h.check("預設沒有自動完成", h.text(), before);
+        h.type_keys("\x1b");
+        write("Suggest", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.type_keys(&format!("{start}{root}"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        h.pump();
+        h.check("建議時有候選窗", candidates().is_some(), true);
+        capture(&out.join("suggest.bmp"));
+        h.check("Tab 有被攔截", h.press(VK_TAB, false), true);
+        h.check("Tab 採用建議", h.text().ends_with("高麗菜"), true);
+        h.check("採用後候選窗消失", candidates().is_none(), true);
+        h.check("閒置時 Tab 交給應用程式", h.press(VK_TAB, false), false);
+        h.type_keys(&start);
+        h.press(VK_LEFT, false); // 游標移動後，前文不算數
+        h.type_keys(&root);
+        let before = h.text();
+        h.press(VK_TAB, false);
+        h.check("移動游標後不建議", h.text(), before);
+        h.type_keys("\x1b");
+
+        // 背景學習
+        let learned = learn_dir().unwrap().join(LEARNED);
+        assert!(learned.starts_with(&home));
+        let restart = |h: &Harness| {
+            tip.Deactivate().unwrap();
+            tip.ActivateEx(&h.thread.cast::<ITfThreadMgr>().unwrap(), client, DIRECT_KEYS).unwrap();
+            h.pump();
+        };
+        let start = format!("{} {} ", code("麗"), code("高"));
+        let practice = |h: &Harness, times| {
+            for _ in 0..times {
+                h.type_keys(&format!("{start}oek "));
+                h.press(VK_LEFT, false);
+            }
+        };
+        let accept = |h: &Harness| {
+            h.type_keys(&format!("{start}o"));
+            h.press(VK_TAB, false);
+            let found = h.text().ends_with("麗高嘸");
+            h.type_keys("\x1b");
+            h.press(VK_LEFT, false);
+            found
+        };
+        practice(&h, 3);
+        restart(&h);
+        h.check("預設不學習", learned.exists(), false);
+        write("Learn", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        practice(&h, 2);
+        restart(&h);
+        h.check("次數不夠不記下文字", std::fs::read_to_string(&learned).unwrap(), String::new());
+        practice(&h, 1);
+        restart(&h);
+        h.check("記下常用詞", std::fs::read_to_string(&learned).unwrap().contains("麗高嘸\t3\t"), true);
+        h.check("建議學到的詞", accept(&h), true);
+        learn::forget(&learn_dir().unwrap()).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.check("清除後不再建議", accept(&h), false);
+        restart(&h);
+        h.check("清除後不寫回舊的詞", std::fs::read_to_string(&learned).unwrap_or_default(), String::new());
+        let mut learner = learn::Learner::default();
+        learner.push(&"天地玄黃宇宙洪荒".repeat(100));
+        let begin = std::time::Instant::now();
+        learn::Book::update(&learn_dir().unwrap(), &mut learner, None, 20_000).unwrap();
+        println!("寫入學習資料 {:?}", begin.elapsed());
+        // 在別的程式關閉：這個程式沒收到通知，也不能再記，還沒寫入的要丟掉
+        learn::forget(&learn_dir().unwrap()).unwrap();
+        practice(&h, 2);
+        write("Learn", 0).unwrap();
+        practice(&h, 3);
+        restart(&h);
+        h.check("在別的程式關閉後不再記錄", learned.exists(), false);
+        write("Learn", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        practice(&h, 3);
+        write("Learn", 0).unwrap();
+        restart(&h);
+        h.check("關閉前還沒寫入的不寫入", learned.exists(), false);
+        // 只有登錄檔寫著開啟：可能是某個程式專用的一份，不能當真
         let settings = home.join(".ushiamy").join("settings.txt");
         let saved = std::fs::read(&settings).unwrap();
         std::fs::remove_file(&settings).unwrap();
-        let on = 1u32;
-        let value = Some((&raw const on).cast());
-        RegSetKeyValueW(HKEY_CURRENT_USER, w!("Software\\Ushiamy"), w!("ShowPhonetics"), REG_DWORD.0, value, 4).ok().unwrap();
-        h.check("沿用登錄檔的舊設定", Settings::load().show_phonetics, true);
-        write("FontSize", 30).unwrap();
-        RegDeleteTreeW(HKEY_CURRENT_USER, w!("Software\\Ushiamy")).ok().unwrap();
+        for name in [w!("Learn"), w!("ShowPhonetics")] {
+            let on = 1u32;
+            RegSetKeyValueW(HKEY_CURRENT_USER, w!("Software\\Ushiamy"), name, REG_DWORD.0, Some((&raw const on).cast()), 4).ok().unwrap();
+        }
         let s = Settings::load();
-        h.check("舊設定搬進共用的檔案", (s.show_phonetics, s.font_size), (true, 30));
+        h.check("沿用登錄檔的舊設定，但不含學習", (s.show_phonetics, s.learn), (true, false));
+        write("FontSize", 30).unwrap();
+        let s = Settings::load();
+        h.check("舊設定搬進共用的檔案", (s.show_phonetics, s.learn, s.font_size), (true, false, 30));
         std::fs::write(&settings, saved).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        write("Suggest", 0).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
 
         h.check("預設熱鍵為 Caps Lock", h.press(VK_CAPITAL, false) && !h.is_open(), true);
         h.press(VK_SHIFT, true);
@@ -476,7 +571,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             // 切換模式：第 4 項 → 日文
             let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
-            h.check("選單有開啟", labels.len(), 16);
+            h.check("選單有開啟", labels.len(), 17);
             h.types("fqo ", "畑");
             h.types(",,t", "");
             h.types("oek ", "嘸");
@@ -486,15 +581,24 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             menu([vec![down; 6], vec![right, down, enter]].concat(), Some(shot.clone()));
             h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
             h.check("選單跟隨系統深色", brightness(&shot) < 128, true);
-            // 設定程式：第 12 項套用自訂詞
+            // 設定程式：第 13 項套用自訂詞
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
             let _ = std::fs::remove_file(&record);
-            menu([vec![down; 12], vec![enter]].concat(), None);
+            menu([vec![down; 13], vec![enter]].concat(), None);
             let ran = (0..50).find_map(|_| {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
             });
             h.check("選單執行設定程式", ran.as_deref(), Some("import --last"));
+            // 第 11 項的子選單：檢視學到的詞，要先把剛打的存檔
+            write("Learn", 1).unwrap();
+            h.keys.OnSetFocus(true).unwrap();
+            learn::forget(&learn_dir().unwrap()).unwrap();
+            practice(&h, 3);
+            h.check("打完還沒寫入", learned.exists(), false);
+            menu([vec![down; 11], vec![right, down, down, enter]].concat(), Some(out.join("suggest-menu.bmp")));
+            let text = std::fs::read_to_string(&learned).unwrap_or_default();
+            h.check("檢視前先存檔", text.contains("麗高嘸\t3\t"), true);
         }
 
         h.check("Shift+字母預設放行（大寫）", h.press(VK_A, true), false);

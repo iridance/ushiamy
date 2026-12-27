@@ -93,6 +93,21 @@ fn items(service: &Service) -> Vec<Item> {
                 },
             ],
         ),
+        Item::Sub("自動完成 (beta)", {
+            let mut sub = vec![
+                toggle("顯示建議\tTab", Switch::Suggest, s.suggest),
+                toggle("從打字內容學習", Switch::Learn, s.learn),
+            ];
+            if tables::setup().is_some() {
+                sub.extend([
+                    Item::Separator,
+                    Item::Command("檢視學到的詞…", Action::Setup("learned")),
+                    Item::Command("編輯排除的詞…", Action::Setup("exclude")),
+                    Item::Command("全部清除…", Action::Setup("forget")),
+                ]);
+            }
+            sub
+        }),
     ]);
     if tables::setup().is_some() {
         out.extend([
@@ -150,7 +165,13 @@ pub fn show(service: &Service, at: &POINT) -> Result<()> {
         Some(&Action::Set(switch, on)) => service.set_switch(switch, on),
         Some(Action::FullWidth) => service.toggle_full_width(),
         Some(&Action::FontSize(size)) => service.set_font_size(size),
-        Some(&Action::Setup(args)) => run_setup(args),
+        Some(&Action::Setup(args)) => {
+            // 剛打的字還沒寫入，不先存檔的話清單上看不到
+            if args == "learned" {
+                service.save_learned();
+            }
+            run_setup(args);
+        }
         None => {}
     }
     Ok(())

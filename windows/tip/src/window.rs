@@ -18,6 +18,8 @@ use windows_numerics::Vector2;
 const CLASS: PCWSTR = w!("UshiamyCandidates");
 const PAD: f32 = 4.0;
 const INSET: f32 = 10.0;
+/// 建議旁標示的按鍵
+const TAB: &str = "Tab";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
@@ -31,6 +33,8 @@ pub struct Model {
     pub selected: usize,
     pub page: usize,
     pub pages: usize,
+    /// 自動完成的建議，按 Tab 採用
+    pub suggestion: Option<String>,
     pub font_size: f32,
 }
 
@@ -101,6 +105,8 @@ struct Metrics {
     row: f32,
     label: f32,
     text: f32,
+    /// 建議那一行的高度，沒有時為 0
+    suggestion: f32,
     width: f32,
     height: f32,
 }
@@ -236,13 +242,22 @@ impl Inner {
                 hint = hint.max(self.layout(&r.hint, size * 0.7, row)?.1 + size);
             }
         }
+        let suggestion = match &model.suggestion {
+            Some(s) => {
+                text = text.max(self.layout(s, size, row)?.1);
+                hint = hint.max(self.layout(TAB, size * 0.7, row)?.1 + size);
+                row
+            }
+            None => 0.0,
+        };
         let footer = if model.pages > 1 { size * 1.4 } else { 0.0 };
         Ok(Metrics {
             row,
             label,
             text,
+            suggestion,
             width: PAD * 2.0 + INSET * 2.0 + label + text + hint,
-            height: PAD * 2.0 + row * model.rows.len() as f32 + footer,
+            height: PAD * 2.0 + row * model.rows.len() as f32 + suggestion + footer,
         })
     }
 
@@ -310,8 +325,14 @@ impl Inner {
                         draw(&r.hint, size * 0.7, x + m.label + m.text + size, y, m.row, side)?;
                     }
                 }
+                let below = PAD + m.row * model.rows.len() as f32;
+                if let Some(s) = &model.suggestion {
+                    let x = PAD + INSET + m.label;
+                    draw(s, size, x, below, m.row, &dim)?;
+                    draw(TAB, size * 0.7, x + m.text + size, below, m.row, &dim)?;
+                }
                 if model.pages > 1 {
-                    let y = PAD + m.row * model.rows.len() as f32;
+                    let y = below + m.suggestion;
                     let label = format!("‹  {} / {}  ›", model.page + 1, model.pages);
                     draw(&label, size * 0.65, PAD + INSET, y, size * 1.4, &dim)?;
                 }

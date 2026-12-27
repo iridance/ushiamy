@@ -152,6 +152,13 @@ impl Table {
         !self.range(key, key + span).is_empty()
     }
 
+    /// 字碼以 `code` 開頭（含完全相符）的單字，可能重複；不含詞組。
+    pub fn chars_with_prefix(&self, code: &str) -> Vec<char> {
+        let Some(key) = encode(code) else { return vec![] };
+        let span = 1 << (6 * (MAX_CODE - code.chars().count()));
+        self.range(key, key + span).iter().filter_map(|e| char::from_u32(e.1)).collect()
+    }
+
     /// `*` 代表任意個字根。回傳 (字, 完整字碼)，同字只留第一筆。
     pub fn wildcard(&self, pattern: &str, limit: usize) -> Vec<(String, String)> {
         // 用 `*` 前的固定前綴縮小掃描範圍。

@@ -1,6 +1,7 @@
 use crate::{pick, register, running, ui};
+use ushiamy_engine::learn::{self, Learned};
 use ushiamy_engine::source::{self, Compiled};
-use ushiamy_shared::{NAME, SETUP, Settings, Switch};
+use ushiamy_shared::{NAME, SETUP, Settings, Switch, learn_dir};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -23,6 +24,9 @@ const HELP: &str = "\
   ushiamy-setup install [字根表]                     安裝或更新
   ushiamy-setup import  [字根表]                     只重新匯入字根表與自訂詞
   ushiamy-setup edit                                 編輯自訂詞
+  ushiamy-setup learned                              檢視自動完成學到的詞（加上 --silent 直接印出）
+  ushiamy-setup exclude                              編輯不要建議的詞
+  ushiamy-setup forget                               清除學到的詞（加上 --silent 不再確認）
   ushiamy-setup check   [字根表]                     只檢查字根表能不能用，不安裝
   ushiamy-setup uninstall                            移除
   ushiamy-setup set <設定> <on|off>                  變更設定
@@ -62,7 +66,7 @@ pub fn main() {
     }
     let quiet = !quiet.is_empty();
     let child = has(&args, "--elevated");
-    let window = !quiet && ["install", "import", "uninstall", "edit"].contains(&args[0].as_str());
+    let window = !quiet && ["install", "import", "uninstall", "edit", "learned", "exclude", "forget"].contains(&args[0].as_str());
     if window || child {
         close_own_console();
     } else {
@@ -125,6 +129,9 @@ fn run(args: &[String], window: bool) -> Res<bool> {
             None => return Err(CANCELLED.into()),
         },
         "edit" => edit(&user_dict(args)?)?,
+        "learned" => show_learned(window)?,
+        "exclude" => open_or_create(&learned_dir()?.join(learn::EXCLUDE), "# 不要建議的詞，每行一個。存檔後切換視窗就會生效。\r\n")?,
+        "forget" => return forget(window),
         "set" => set(args)?,
         "status" => {
             let s = Settings::load();
@@ -166,10 +173,71 @@ fn set(args: &[String]) -> Res {
 
 /// 用預設的文字編輯器打開自訂詞，還沒有檔案時先建立。
 fn edit(dict: &Path) -> Res {
-    if !dict.exists() {
-        fs::create_dir_all(dict.parent().ok_or("自訂詞的路徑不正確")?)?;
-        fs::write(dict, "# 每行：字碼 空白 字詞。存檔後在「中／英」圖示按右鍵，選「套用自訂詞」。\r\n")?;
+    open_or_create(dict, "# 每行：字碼 空白 字詞。存檔後在「中／英」圖示按右鍵，選「套用自訂詞」。\r\n")
+}
+
+fn open_or_create(path: &Path, header: &str) -> Res {
+    if !path.exists() {
+        fs::create_dir_all(path.parent().ok_or("檔案的路徑不正確")?)?;
+        fs::write(path, header)?;
     }
+    open(path)
+}
+
+fn learned_dir() -> Res<PathBuf> {
+    Ok(learn_dir().ok_or("找不到 USERPROFILE")?)
+}
+
+/// 給使用者看的清單，每次重新產生
+const VIEW: &str = "view.txt";
+
+fn show_learned(window: bool) -> Res {
+    let dir = learned_dir()?;
+    let learned = Learned::load(&dir);
+    if !window {
+        for (word, n) in learned.words() {
+            println!("{word}\t{n}");
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(&dir)?;
+    let mut text = String::from("# 自動完成學到的詞與出現次數。這份清單只供檢視，修改不會生效。\r\n\
+        # 不想要的詞，請加到選單的「編輯排除的詞」。\r\n\r\n");
+    let words = learned.words();
+    if words.is_empty() {
+        text += "（還沒有學到詞：同一個詞要打三次以上才會出現）\r\n";
+    }
+    for (word, n) in words {
+        text += &format!("{word}\t{n}\r\n");
+    }
+    let path = dir.join(VIEW);
+    fs::write(&path, text)?;
+    open(&path)
+}
+
+/// 使用者取消時回傳 false。
+fn forget(window: bool) -> Res<bool> {
+    if window {
+        let answer = ui::show(&ui::Page {
+            heading: "要清除學到的詞嗎？",
+            text: "會刪除自動完成從打字內容累計的所有資料，無法復原。你自己編輯的排除清單會保留。",
+            buttons: &["清除", "取消"],
+            ..Default::default()
+        })?;
+        if answer.button != 0 {
+            return Ok(false);
+        }
+    }
+    let dir = learned_dir()?;
+    learn::forget(&dir)?;
+    let _ = fs::remove_file(dir.join(VIEW));
+    if !window {
+        println!("已清除。");
+    }
+    Ok(true)
+}
+
+fn open(dict: &Path) -> Res {
     let opened = unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(dict.as_os_str()), None, None, SW_SHOWNORMAL)
     };
@@ -272,6 +340,11 @@ fn perform(args: &[String], dict: &Path) -> Res<bool> {
         }
         return Err(e);
     }
+    if command == "uninstall" && let Some(dir) = learn_dir() {
+        // 從打字內容累計的資料不留下來；先關閉學習，還開著的程式才不會又寫回去
+        ushiamy_shared::write(Switch::Learn.name(), 0)?;
+        let _ = fs::remove_dir_all(dir);
+    }
     if command == "install" {
         listed_ok = register::set_user_profile(true);
     }
@@ -304,7 +377,7 @@ fn silent(args: &[String]) -> Res {
             }
         }
         "import" => println!("匯入完成，重新切換輸入法後生效。"),
-        _ => println!("已移除。你的自訂詞與設定仍保留。"),
+        _ => println!("已移除，學到的詞也已刪除。你的自訂詞與設定仍保留。"),
     }
     Ok(())
 }
@@ -332,7 +405,7 @@ fn windowed(args: &[String]) -> Res<bool> {
         "uninstall" => {
             let answer = ui::show(&ui::Page {
                 heading: &format!("要移除{NAME}輸入法嗎？"),
-                text: "會移除輸入法與匯入的字根表，你的自訂詞與設定會保留。",
+                text: "會移除輸入法與匯入的字根表，學到的詞也會刪除；你的自訂詞與設定會保留。",
                 buttons: &["移除", "取消"],
                 shield: !is_elevated(),
                 ..Default::default()
@@ -564,6 +637,8 @@ fn install(tables: Option<&Compiled>) -> Res {
     let (x64, x86) = (app.join("ushiamy-x64.dll"), app.join("ushiamy-x86.dll"));
     fs::write(&x64, DLL_X64)?;
     fs::write(&x86, DLL_X86)?;
+    // 自動完成的詞庫採 MIT 授權，散布時要附上聲明
+    fs::write(app.join("LICENSE-McBopomofo.txt"), include_bytes!("../../../engine/data/LICENSE-McBopomofo.txt"))?;
     // 輸入法選單的匯入與自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
     let (setup, program) = (app.join(SETUP), fs::read(env::current_exe()?)?);
     fs::write(&setup, &program)?;

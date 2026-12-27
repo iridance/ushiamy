@@ -5,6 +5,7 @@ mod attribute;
 mod candidate_ui;
 mod keys;
 mod langbar;
+mod learning;
 mod menu;
 mod menu_style;
 mod service;

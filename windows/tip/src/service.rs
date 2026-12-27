@@ -5,6 +5,7 @@
 
 use crate::candidate_ui::{CandidateUi, Snapshot};
 use crate::langbar::Button;
+use crate::learning::{Learning, is_private};
 use crate::window::{CandidateWindow, Model, Row, wide};
 use crate::{attribute, guard, keys, tables};
 use ushiamy_engine::{Command, Key, Lang, Outcome, Session, Table};
@@ -45,6 +46,7 @@ pub struct Service {
     lang: Cell<Lang>,
     table: RefCell<Rc<Table>>,
     session: RefCell<Session>,
+    learning: Learning,
     /// 目前組字所在的 context 與 composition
     context: RefCell<Option<ITfContext>>,
     composition: RefCell<Option<ITfComposition>>,
@@ -99,6 +101,7 @@ impl Service {
             lang: Cell::default(),
             table: RefCell::default(),
             session: RefCell::default(),
+            learning: Learning::new(),
             context: RefCell::default(),
             composition: RefCell::default(),
             sinks: RefCell::default(),
@@ -159,6 +162,9 @@ impl Service {
         if switch == Switch::ShowHints {
             self.hints.set(on);
         }
+        if switch == Switch::Learn && !on {
+            self.learning.discard();
+        }
         let _ = ushiamy_shared::write(switch.name(), on.into());
     }
 
@@ -187,6 +193,35 @@ impl Service {
             self.hints.set(new.show_hints);
         }
         self.settings.set(new);
+        if !new.learn {
+            self.learning.discard();
+        }
+        self.load_learned();
+    }
+
+    fn load_learned(&self) {
+        if self.settings.get().suggest {
+            self.session.borrow_mut().learned = self.learning.learned();
+        }
+    }
+
+    /// 開始打一個字時重新確認，使用者可能已經在別的程式關掉。
+    fn check_learning(&self) {
+        let mut s = self.settings.get();
+        if s.learn && !Settings::load().learn {
+            s.learn = false;
+            self.settings.set(s);
+            self.learning.discard();
+        }
+    }
+
+    pub fn save_learned(&self) {
+        self.check_learning();
+        self.learning.save();
+    }
+
+    fn is_learning(&self) -> bool {
+        self.settings.get().learn && self.lang.get() == Lang::Traditional
     }
 
     fn refresh_button(&self) {
@@ -203,7 +238,24 @@ impl Service {
         }
         let key = keys::translate(wparam, lparam, self.settings.get().shift_lowercase)?;
         let table = self.table.borrow().clone();
+        // 詞庫是繁體的，其他模式不建議
+        self.session.borrow_mut().suggest = self.settings.get().suggest && self.lang.get() == Lang::Traditional;
         self.session.borrow().would_handle(&table, key).then_some(key)
+    }
+
+    /// 沒吃掉的鍵可能移動游標或改動文字，自動完成不可再拿先前的字當前文。
+    fn forget_unless_eaten(&self, eaten: bool, wparam: WPARAM) {
+        let vk = VIRTUAL_KEY(wparam.0 as u16);
+        if eaten || [VK_SHIFT, VK_CAPITAL].contains(&vk) {
+            return;
+        }
+        if vk == VK_BACK && !keys::has_modifier() {
+            self.session.borrow_mut().backspace();
+            self.learning.backspace();
+        } else {
+            self.session.borrow_mut().forget();
+            self.learning.cut();
+        }
     }
 
     fn is_full_width_toggle(&self, context: &ITfContext, wparam: WPARAM) -> bool {
@@ -282,6 +334,7 @@ impl Service {
             selected: session.selected() % ushiamy_engine::PAGE,
             page: session.page(),
             pages: session.page_count(),
+            suggestion: session.suggestion().map(String::from),
             font_size: self.settings.get().font_size as f32,
         }
     }
@@ -298,6 +351,11 @@ impl Service_Impl {
             Some(Command::Lang(lang)) => self.set_lang(lang),
             Some(Command::ToggleHints) => self.hints.set(!self.hints.get()),
             None => {}
+        }
+        if let Some(text) = outcome.commit.as_ref().filter(|_| self.is_learning())
+            && self.learning.record(text)
+        {
+            self.load_learned();
         }
         let code = self.session.borrow().display();
         self.sync(context, outcome.commit, code)
@@ -368,6 +426,12 @@ impl Service_Impl {
             Some(c) => c,
             None => {
                 let c = self.start(context, ec)?;
+                self.check_learning();
+                if self.is_learning()
+                    && let Ok(range) = unsafe { c.GetRange() }
+                {
+                    self.learning.set_private(is_private(context, ec, &range));
+                }
                 self.composition.replace(Some(c.clone()));
                 self.context.replace(Some(context.clone()));
                 self.watch_layout(context);
@@ -402,7 +466,7 @@ impl Service_Impl {
 
     fn show_candidates(&self, context: &ITfContext, ec: u32) -> Result<()> {
         let model = self.model();
-        if model.rows.is_empty() {
+        if model.rows.is_empty() && model.suggestion.is_none() {
             self.close_element();
             return Ok(());
         }
@@ -514,6 +578,7 @@ impl Service_Impl {
         let settings = Settings::load();
         self.settings.set(settings);
         self.hints.set(settings.show_hints);
+        self.load_learned();
         self.table.replace(tables::load(self.lang.get()));
         unsafe {
             let me: ITfKeyEventSink = self.to_interface();
@@ -542,6 +607,7 @@ impl Service_Impl {
 
     fn deactivate(&self) {
         self.cancel();
+        self.save_learned();
         let window = self.window.take();
         drop(window);
         let sinks = self.sinks.take();
@@ -619,6 +685,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
             let eat = self.is_caps_toggle(context, wp)
                 || self.is_full_width_toggle(context, wp)
                 || self.wanted(context, wp, lp).is_some();
+            self.forget_unless_eaten(eat, wp);
             Ok(eat.into())
         })
     }
@@ -637,7 +704,10 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                 self.toggle_full_width();
                 return Ok(TRUE);
             }
-            let Some(key) = self.wanted(context, wp, lp) else { return Ok(FALSE) };
+            let Some(key) = self.wanted(context, wp, lp) else {
+                self.forget_unless_eaten(false, wp);
+                return Ok(FALSE);
+            };
             let table = self.table.borrow().clone();
             let outcome = self.session.borrow_mut().press(&table, key);
             if self.apply(context, outcome).is_err() {
@@ -707,6 +777,8 @@ impl ITfThreadMgrEventSink_Impl for Service_Impl {
     fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
             self.reload_settings();
+            self.session.borrow_mut().forget();
+            self.learning.focus_changed();
             let context = self.context.borrow().clone();
             if let Some(ctx) = context {
                 let document = unsafe { ctx.GetDocumentMgr().ok() };

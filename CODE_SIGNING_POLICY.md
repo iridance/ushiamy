@@ -28,7 +28,9 @@ macOS 版不在 SignPath 的範圍內。
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-有蝦米沒有連網功能，不會蒐集或傳送你輸入的內容。字根表、自訂詞與設定只存在你的電腦上。
+有蝦米沒有連網功能，不會把你輸入的內容傳送出去。字根表、自訂詞與設定只存在你的電腦上。
+
+Windows 版可以選擇開啟「從打字內容學習」（預設關閉），在你的電腦上累計常用的漢字詞，隨時可以檢視與清除。記錄的內容與保存方式見 [README](README.md#從打字內容學習)。
 
 ## 系統變更與移除
 
