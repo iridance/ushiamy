@@ -99,7 +99,9 @@ impl Table {
             return Err("檔案長度不符".into());
         }
         let entries: Vec<_> = data[HEADER..body]
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|c| {
                 (
                     u32::from_le_bytes([c[0], c[1], c[2], c[3]]),

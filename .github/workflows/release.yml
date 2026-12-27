@@ -10,11 +10,6 @@ on:
 permissions:
   contents: read
 
-env:
-  RUST_VERSION: "1.101.0"
-  LLVM_MINGW_VERSION: "20261215"
-  LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
-
 jobs:
   windows-build:
     name: windows / build
@@ -32,17 +27,9 @@ jobs:
           [ "$GITHUB_REF_NAME" = "v$version" ] || {
             echo "::error::標籤 $GITHUB_REF_NAME 與 Cargo.toml 的版本 $version 不同"; exit 1; }
 
-      - name: 安裝 Rust 與 llvm-mingw
-        run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal \
-            --target x86_64-pc-windows-gnullvm,i686-pc-windows-gnullvm
-          rustup default "$RUST_VERSION"
-          name="llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" \
-            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$name.tar.xz"
-          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum -c
-          tar -xf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
-          echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+      - name: 安裝 Rust（版本見 rust-toolchain.toml）
+        run: rustup toolchain install
+      - uses: ./.github/actions/llvm-mingw
 
       - run: ./windows/build.sh
       - name: 計算 SHA-256
@@ -122,10 +109,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安裝 Rust
-        run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
-          rustup default "$RUST_VERSION"
+      - name: 安裝 Rust（版本見 rust-toolchain.toml）
+        run: rustup toolchain install
       - run: ./macos/build.sh
       - name: 計算 SHA-256
         run: cd dist && shasum -a 256 Ushiamy.pkg | tee Ushiamy.pkg.sha256
