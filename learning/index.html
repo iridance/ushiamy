@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="二十篇中文文章逐行輸入練習，計時、即時檢查對錯，並計算打字速度。">
+<meta name="color-scheme" content="light dark">
+<title>有蝦米打字練習</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/list.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">有蝦米打字練習</a>
+  <nav aria-label="主要">
+    <a href="./" aria-current="page">文章</a>
+    <a href="roots.html">字根</a>
+  </nav>
+</header>
+<main class="wrap">
+  <h1>挑一篇，照著打</h1>
+  <p class="lead">一行一行輸入，打錯的字會立刻標出來。任何中文輸入法都可以用，成績只存在你的瀏覽器裡。</p>
+  <section aria-labelledby="h500">
+    <h2 id="h500">短篇 <small>約 500 字</small></h2>
+    <ol class="articles" id="list-500"></ol>
+  </section>
+  <section aria-labelledby="h1000">
+    <h2 id="h1000">長篇 <small>約 1000 字</small></h2>
+    <ol class="articles" id="list-1000"></ol>
+  </section>
+</main>
+<footer class="wrap foot">文章皆為本站原創。原始碼與輸入法：<a href="https://github.com/iridance/ushiamy">GitHub</a></footer>
+<noscript><p class="wrap">這個練習站需要啟用 JavaScript。</p></noscript>
+</body>
+</html>

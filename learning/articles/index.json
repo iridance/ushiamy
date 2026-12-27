@@ -1,0 +1,22 @@
+[
+  {"id": "a01", "level": 500, "title": "巷口的早餐店", "chars": 487},
+  {"id": "a02", "level": 500, "title": "雨天的公車", "chars": 477},
+  {"id": "a03", "level": 500, "title": "陽台上的番茄", "chars": 485},
+  {"id": "a04", "level": 500, "title": "一張舊照片", "chars": 493},
+  {"id": "a05", "level": 500, "title": "圖書館的下午", "chars": 489},
+  {"id": "a06", "level": 500, "title": "學騎腳踏車", "chars": 497},
+  {"id": "a07", "level": 500, "title": "夜市的燈", "chars": 479},
+  {"id": "a08", "level": 500, "title": "海邊撿石頭", "chars": 490},
+  {"id": "a09", "level": 500, "title": "修理收音機", "chars": 484},
+  {"id": "a10", "level": 500, "title": "寫一封信", "chars": 501},
+  {"id": "b01", "level": 1000, "title": "山上的小火車站", "chars": 1059},
+  {"id": "b02", "level": 1000, "title": "打字這件事", "chars": 1030},
+  {"id": "b03", "level": 1000, "title": "外婆的廚房", "chars": 1013},
+  {"id": "b04", "level": 1000, "title": "颱風夜", "chars": 1039},
+  {"id": "b05", "level": 1000, "title": "慢慢走路", "chars": 1070},
+  {"id": "b06", "level": 1000, "title": "島上的郵差", "chars": 1064},
+  {"id": "b07", "level": 1000, "title": "第一次獨自旅行", "chars": 1038},
+  {"id": "b08", "level": 1000, "title": "茶園的早晨", "chars": 1054},
+  {"id": "b09", "level": 1000, "title": "月亮的樣子", "chars": 1041},
+  {"id": "b10", "level": 1000, "title": "舊書店的貓", "chars": 1095}
+]

@@ -13,6 +13,10 @@
 
 想改用其他字根表時，執行 `UshiamySetup.exe import --pick`。其他指令見 `UshiamySetup.exe help`。
 
+## 練習打字
+
+[有蝦米打字練習](https://iridance.github.io/ushiamy/)：二十篇文章逐行輸入，即時檢查對錯並計算速度，另有字根練習表。
+
 ## 操作
 
 | 按鍵 | 功能 |
@@ -74,6 +78,16 @@
 | `setup` | 安裝、移除、匯入、設定 |
 | `shared` | 識別碼與設定 |
 | `e2e` | 端對端測試 |
+| `learning` | 打字練習站（純靜態網頁，不需建置） |
+
+練習站在本機預覽與測試：
+
+    python3 -m http.server -d learning
+    node --test learning/test/*.mjs
+
+推送 `pages-` 開頭的標籤會更新 GitHub Pages，不影響安裝檔的版本：
+
+    git tag pages-v1 && git push origin pages-v1
 
 ## 授權
 

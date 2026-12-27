@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="嘸蝦米常用字根與字母對照表，附隨機測驗。">
+<meta name="color-scheme" content="light dark">
+<title>字根練習｜有蝦米打字練習</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/roots-page.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">有蝦米打字練習</a>
+  <nav aria-label="主要">
+    <a href="./">文章</a>
+    <a href="roots.html" aria-current="page">字根</a>
+  </nav>
+</header>
+<main class="wrap">
+  <h1>字根練習表</h1>
+  <p class="lead">看字根，按下對應的字母。答錯的字根會更常出現。</p>
+  <section id="quiz" data-state="idle" aria-live="polite">
+    <p id="count">一輪 30 題</p>
+    <p id="root">字根</p>
+    <p id="message">準備好就開始</p>
+    <div class="actions">
+      <button type="button" class="primary" id="start">開始</button>
+      <label><input type="checkbox" id="hide"> 遮住對照表</label>
+    </div>
+  </section>
+  <section aria-labelledby="chart">
+    <h2 id="chart">字根對照表</h2>
+    <div id="board"></div>
+    <p class="note">這裡只整理了常見字根，由本站自行編排，不是官方字根表，也與行易有限公司無關。完整規則請參考官方教材。</p>
+  </section>
+</main>
+<noscript><p class="wrap">這個練習站需要啟用 JavaScript。</p></noscript>
+</body>
+</html>

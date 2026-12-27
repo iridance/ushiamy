@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="逐行輸入練習">
+<meta name="color-scheme" content="light dark">
+<title>文章練習｜有蝦米打字練習</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/practice.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">有蝦米打字練習</a>
+  <nav aria-label="主要">
+    <a href="./" aria-current="page">文章</a>
+    <a href="roots.html">字根</a>
+  </nav>
+</header>
+<div class="stats">
+  <div class="wrap">
+    <dl>
+      <div><dt>時間</dt><dd id="time">00:00</dd></div>
+      <div class="main" title="只計算打對的字"><dt>扣除錯字</dt><dd><span id="net">0</span><small>字／分</small></dd></div>
+      <div title="打出的字全部計算，不管對錯"><dt>含錯字</dt><dd><span id="gross">0</span><small>字／分</small></dd></div>
+      <div><dt>正確率</dt><dd id="accuracy">100%</dd></div>
+      <div><dt>錯字</dt><dd id="errors">0</dd></div>
+    </dl>
+    <div class="actions">
+      <button type="button" id="pause" disabled>暫停</button>
+      <button type="button" class="restart">重來</button>
+    </div>
+  </div>
+  <progress id="progress" max="1" value="0" aria-label="進度"></progress>
+</div>
+<main class="wrap">
+  <h1 id="title"></h1>
+  <p class="lead">開始打字就會計時。整行正確會自動換行；有錯字時可以修改，或按 Enter 直接換行。空行按退格鍵可以回上一行。</p>
+  <ol id="sheet"></ol>
+</main>
+<dialog id="report" aria-labelledby="report-title">
+  <h2 id="report-title">完成了</h2>
+  <p id="r-record" class="record" hidden>這是你這一篇的最佳成績</p>
+  <dl class="report">
+    <div class="main"><dt>扣除錯字</dt><dd><span id="r-net"></span><small>字／分</small></dd></div>
+    <div><dt>含錯字</dt><dd><span id="r-gross"></span><small>字／分</small></dd></div>
+    <div><dt>正確率</dt><dd id="r-accuracy"></dd></div>
+    <div><dt>時間</dt><dd id="r-time"></dd></div>
+    <div><dt>錯字</dt><dd id="r-errors"></dd></div>
+  </dl>
+  <h3>打錯或漏掉的字</h3>
+  <p id="r-missed" class="missed"></p>
+  <div class="actions">
+    <a class="button primary" id="next">下一篇</a>
+    <button type="button" class="restart">再打一次</button>
+    <a class="button" href="./">選其他文章</a>
+  </div>
+</dialog>
+<noscript><p class="wrap">這個練習站需要啟用 JavaScript。</p></noscript>
+</body>
+</html>
