@@ -191,7 +191,7 @@ fn system_light_theme(on: u32) {
 /// 截圖的平均亮度（0–255）
 fn brightness(path: &Path) -> u64 {
     let data = std::fs::read(path).unwrap();
-    let pixels = data[54..].chunks_exact(4);
+    let pixels = data[54..].as_chunks::<4>().0.iter();
     let count = pixels.len() as u64;
     pixels.map(|p| u64::from(p[1])).sum::<u64>() / count // 綠色就足以分辨灰階的明暗
 }

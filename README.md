@@ -107,9 +107,10 @@
 
 ## 開發
 
+Rust 版本與編譯目標寫在 `rust-toolchain.toml`，第一次執行 `cargo` 時 rustup 會自動下載。
+
 在 Linux／WSL 交叉編譯，不需要 Visual Studio：
 
-    rustup target add x86_64-pc-windows-gnullvm i686-pc-windows-gnullvm
     # llvm-mingw（ucrt）解壓到 ~/.local/opt/llvm-mingw，或設定 LLVM_MINGW
     cargo test          # 引擎測試，任何平台都能跑
     ./windows/build.sh  # 產生 dist/UshiamySetup.exe
@@ -117,11 +118,10 @@
 
 macOS 版要在 Mac 上建置：
 
-    rustup target add aarch64-apple-darwin x86_64-apple-darwin
     cargo test -p ushiamy-mac   # 送入按鍵事件，檢查打出的字
     ./macos/build.sh            # 產生 dist/Ushiamy.pkg
 
-所有變更（包括改版本號）都先開分支與 PR，測試通過後再合併到 main，不直接推送 main。只改文件的 PR 不會觸發測試，可直接合併；只改 `windows/` 的 PR 也不會，合併前請在本機執行 `./windows/build.sh` 與 `./windows/test.sh`。
+所有變更（包括改版本號）都先開分支與 PR，測試通過後再合併到 main，不直接推送 main。只改文件的 PR 不會觸發測試，可直接合併。CI 對 Windows 版只做編譯與 clippy，不會實際打字；改到 `windows/` 時，合併前請在本機執行 `./windows/test.sh`。
 
 發布新版：用 PR 修改 `Cargo.toml` 的 `version`，合併後在 main 上加同版本的標籤。GitHub Actions 會建置、試裝，並在該 commit 的測試通過後發布 Windows 與 macOS 的安裝檔：
 

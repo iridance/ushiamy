@@ -99,7 +99,7 @@ pub fn compile_tab(main: &Path, user: &str, beside: &[PathBuf]) -> Result<Compil
 fn read_text(path: &Path) -> Result<String, String> {
     let data = fs::read(path).map_err(|e| format!("讀不到 {}：{e}", path.display()))?;
     let utf16 = |f: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = data[2..].chunks_exact(2).map(|b| f([b[0], b[1]])).collect();
+        let units: Vec<u16> = data[2..].as_chunks().0.iter().map(|&b| f(b)).collect();
         String::from_utf16(&units).ok()
     };
     match data.get(..2) {
