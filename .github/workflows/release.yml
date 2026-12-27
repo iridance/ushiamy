@@ -1,5 +1,5 @@
-# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 與 Mac 上試裝 → 發布 Release → 刪除舊的 Release。
-# 手動執行（workflow_dispatch）只測試與建置，不會發布。
+# 推送 v* 標籤時：建置 → 在乾淨的 Windows 與 Mac 上試裝 → 確認 test.yml 已通過 → 發布 Release → 刪除舊的 Release。
+# 手動執行（workflow_dispatch）只建置與試裝，不會發布。
 name: release
 
 on:
@@ -16,7 +16,8 @@ env:
   LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
 
 jobs:
-  build:
+  windows-build:
+    name: windows / build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -43,7 +44,6 @@ jobs:
           tar -xf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
           echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
 
-      - run: cargo test --locked
       - run: ./windows/build.sh
       - name: 計算 SHA-256
         run: cd dist && sha256sum UshiamySetup.exe | tee UshiamySetup.exe.sha256
@@ -55,8 +55,9 @@ jobs:
           if-no-files-found: error
 
   # 主機沒有裝過官方嘸蝦米，等同全新電腦
-  install:
-    needs: build
+  windows-install:
+    name: windows / install
+    needs: windows-build
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -112,12 +113,80 @@ jobs:
           if (Test-Path $app) { throw '移除後仍在「已安裝的應用程式」' }
           if (Test-Path "Registry::HKLM\Software\Classes\CLSID\$clsid") { throw '移除後仍有登錄' }
 
-  macos:
-    uses: ./.github/workflows/macos.yml
+  # Intel 主機：Apple 晶片的主機常要排隊很久
+  macos-build:
+    name: macos / build
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安裝 Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default "$RUST_VERSION"
+      - run: ./macos/build.sh
+      - name: 計算 SHA-256
+        run: cd dist && shasum -a 256 Ushiamy.pkg | tee Ushiamy.pkg.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-macos
+          path: dist/Ushiamy.pkg*
+          if-no-files-found: error
+      - name: 用 README 的指令安裝，並匯入字根表
+        run: |
+          # 只把下載網址換成本機，其餘照 README 執行
+          python3 -m http.server 8000 --bind 127.0.0.1 -d dist & server=$!
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:8000/
+          grep -F 'sudo installer -pkg' README.md \
+            | sed 's|https://github.com/iridance/ushiamy/releases/latest/download|http://127.0.0.1:8000|' > install.sh
+          cat install.sh
+          [ "$(grep -c 127.0.0.1 install.sh)" = 1 ]
+          zsh -e install.sh
+          kill $server
+          app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
+          lipo -archs "$app"
+          printf '%%chardef begin\nna 測\n%%chardef end\n' > test.cin
+          "$app" import test.cin
+          test -s "$HOME/Library/Application Support/Ushiamy/tables/trad.ushiamy"
+      - name: 以輸入法身分啟動後不會自己結束
+        run: |
+          "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" & pid=$!
+          sleep 5; kill -0 $pid && kill $pid
+      - name: 系統有列出輸入法
+        run: |
+          app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
+          "$app" install || true
+          "$app" status | tee status.txt
+          # macOS 要求使用者親自允許才會啟用，這裡只能確認有列出且可選用
+          grep -q 'Ushiamy.Hant「.*languages=zh-Hant.*selectable=true' status.txt
+
+  # 等 main 上同一個 commit 的測試跑完；與建置同時進行，不拖慢發布
+  tested:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+    steps:
+      - name: main 的測試必須通過
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while true; do
+            result=$(gh run list --workflow test.yml --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion --jq '.[] | select(.status == "completed").conclusion')
+            [ -z "$result" ] || break
+            sleep 15
+          done
+          echo "測試結果：$result"
+          [ "$result" = success ]
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, install, macos]
+    needs: [windows-build, windows-install, macos-build, tested]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

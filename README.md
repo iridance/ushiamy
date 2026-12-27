@@ -121,8 +121,11 @@ macOS 版要在 Mac 上建置：
     cargo test -p ushiamy-mac   # 送入按鍵事件，檢查打出的字
     ./macos/build.sh            # 產生 dist/Ushiamy.pkg
 
-發布新版：改 `Cargo.toml` 的 `version`，commit 後推送同版本的標籤，GitHub Actions 會測試、建置、試裝並發布 Windows 與 macOS 的安裝檔：
+所有變更（包括改版本號）都先開分支與 PR，測試通過後再合併到 main，不直接推送 main。只改文件的 PR 不會觸發測試，可直接合併；只改 `windows/` 的 PR 也不會，合併前請在本機執行 `./windows/build.sh` 與 `./windows/test.sh`。
 
+發布新版：用 PR 修改 `Cargo.toml` 的 `version`，合併後在 main 上加同版本的標籤。GitHub Actions 會建置、試裝，並在該 commit 的測試通過後發布 Windows 與 macOS 的安裝檔：
+
+    git switch main && git pull
     git tag v0.1.0 && git push origin v0.1.0
 
 | 目錄 | 內容 |
