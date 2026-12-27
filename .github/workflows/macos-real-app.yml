@@ -1,4 +1,4 @@
-# 手動執行：安裝指定執行產生的 PKG，在系統設定允許輸入法，再到「文字編輯」實際打字。
+# 手動執行：安裝指定執行產生的 PKG，在系統設定加入輸入法，再到「文字編輯」實際打字並截圖。
 name: macos-real-app
 
 on:
@@ -31,10 +31,8 @@ jobs:
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" import test.cin
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" status
           spctl -a -vv "/Library/Input Methods/Ushiamy.app" 2>&1 || true
-      - name: 允許輸入法並實際打字
-        run: |
-          mkdir -p shots
-          osascript macos/tests/real-app.applescript "$PWD/shots" 2>&1
+      - name: 加入輸入法並實際打字
+        run: ./macos/tests/real-app.sh shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
