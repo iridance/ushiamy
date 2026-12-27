@@ -1,4 +1,4 @@
-# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 與 Mac 上試裝 → 發布 Release。
+# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 與 Mac 上試裝 → 發布 Release → 刪除舊的 Release。
 # 手動執行（workflow_dispatch）只測試與建置，不會發布。
 name: release
 
@@ -123,6 +123,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer
@@ -148,3 +151,14 @@ jobs:
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "有蝦米 $GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes UshiamySetup.exe UshiamySetup.exe.sha256 Ushiamy.pkg Ushiamy.pkg.sha256
+      - name: 刪除舊的 Release（標籤保留）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' > tags.txt
+          ./.github/prune-releases.sh < tags.txt > old.txt
+          while read -r tag; do
+            echo "刪除 $tag"
+            gh release delete "$tag" --yes
+          done < old.txt
