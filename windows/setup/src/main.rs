@@ -2,8 +2,6 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
-mod legacy;
-#[cfg(windows)]
 mod pick;
 #[cfg(windows)]
 mod register;

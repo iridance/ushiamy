@@ -12,7 +12,7 @@ fn text(buf: &[u16]) -> String {
 
 fn is_ours(module: &str) -> bool {
     let name = module.to_ascii_lowercase();
-    ["ushiamy-x64.dll", "ushiamy-x86.dll", "shrimp-x64.dll", "shrimp-x86.dll"].contains(&name.as_str())
+    ["ushiamy-x64.dll", "ushiamy-x86.dll"].contains(&name.as_str())
 }
 
 /// 沒有權限查看的程式（系統管理員身分執行的）會略過。

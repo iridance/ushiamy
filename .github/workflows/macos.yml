@@ -80,11 +80,7 @@ jobs:
       - name: 系統有列出輸入法
         run: |
           app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
-          "$app" status
-          grep -iE 'postinstall|失敗' /var/log/install.log | tail -5 || true
-          stat -f 'console=%Su' /dev/console; id -un
           "$app" install || true
           "$app" status | tee status.txt
-          defaults read com.apple.HIToolbox AppleEnabledInputSources || true
           # macOS 要求使用者親自允許才會啟用，這裡只能確認有列出且可選用
           grep -q 'Ushiamy.Hant「.*languages=zh-Hant.*selectable=true' status.txt

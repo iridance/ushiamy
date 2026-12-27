@@ -165,10 +165,11 @@ fn homophones() {
     assert_eq!(typed("'mnfo\n"), "'mnfo");
     let (t, mut s) = (table(), Session::default());
     type_keys(&mut s, &t, "'mnfo ");
-    assert!(s.is_listing());
+    let hint = |s: &Session| s.hint(&t, &s.candidates()[0], false, false);
+    assert_eq!(hint(&s), "COFU", "列出同音字時顯示字碼");
     assert_eq!(s.display(), "'mnfo");
     type_keys(&mut s, &t, "\x08");
-    assert!(!s.is_listing());
+    assert_eq!(hint(&s), "");
     assert_eq!(s.candidates()[0].text, "瞎");
 }
 
@@ -186,7 +187,7 @@ fn phonetic_lookup() {
     type_keys(&mut s, &t, "';");
     assert_eq!((s.is_composing(), s.display()), (true, "';".into()));
     type_keys(&mut s, &t, "vu84");
-    assert_eq!((s.is_listing(), s.display()), (false, "ㄒㄧㄚˋ".into()), "查無讀音時可以修改");
+    assert_eq!((s.candidates().len(), s.display()), (0, "ㄒㄧㄚˋ".into()), "查無讀音時可以修改");
     assert_eq!(t.phonetics.readings('大'), ["ㄉㄚˋ", "ㄉㄞˋ"]);
 }
 

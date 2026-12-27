@@ -1,7 +1,6 @@
-use crate::{legacy, pick, register, running};
+use crate::{pick, register, running};
 use ushiamy_engine::source::{self, Compiled};
 use ushiamy_shared::{NAME, SETUP, Settings, Switch};
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -162,9 +161,6 @@ fn last_source(dict: &Path) -> Option<[String; 2]> {
 fn admin(args: &[String]) -> Res {
     let command = args[0].as_str();
     let elevated_child = args.iter().any(|a| a == "--elevated");
-    if command != "uninstall" && !elevated_child {
-        legacy::migrate_user();
-    }
     let dict = user_dict(args)?;
     // 在提權前就選好並驗證字根表，有錯誤時使用者才看得到訊息
     let args = &if command == "uninstall" || elevated_child {
@@ -368,19 +364,7 @@ fn install(tables: &Compiled) -> Res {
     // 輸入法選單的匯入與自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
     fs::write(app.join(SETUP), fs::read(env::current_exe()?)?)?;
     register::register(&x64, &x86)?;
-    remove_old_apps(&root()?, Some(&app));
-    remove_legacy()
-}
-
-/// 改名前的安裝目錄。還有程式載入舊 DLL 時不能抽走它的字根表，
-/// 否則那些程式會突然打不出字，所以整個留到下次開機才刪。
-fn remove_legacy() -> Res {
-    let old = program_files()?.join(legacy::DIRECTORY);
-    if remove_old_apps(&old, None) {
-        remove(&old);
-    } else {
-        remove_at_reboot(&old);
-    }
+    remove_old_apps(&root()?, &app);
     Ok(())
 }
 
@@ -388,31 +372,17 @@ fn uninstall() -> Res {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
     register::unregister()?;
     remove(&root()?);
-    remove_legacy()
+    Ok(())
 }
 
-/// 刪除 `keep` 以外的 app-* 目錄；全部刪乾淨時回傳 true。
-fn remove_old_apps(root: &Path, keep: Option<&Path>) -> bool {
-    let mut clean = true;
+/// 刪除 `keep` 以外的 app-* 目錄。
+fn remove_old_apps(root: &Path, keep: &Path) {
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-        let (name, path): (OsString, _) = (entry.file_name(), entry.path());
-        if name.to_string_lossy().starts_with("app-") && Some(path.as_path()) != keep {
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().starts_with("app-") && path != keep {
             remove(&path);
-            clean &= !path.exists();
         }
     }
-    clean
-}
-
-fn remove_at_reboot(dir: &Path) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            remove_at_reboot(&entry.path());
-        } else {
-            later(&entry.path());
-        }
-    }
-    later(dir);
 }
 
 /// 刪不掉（使用中）的檔案排到下次開機刪除。

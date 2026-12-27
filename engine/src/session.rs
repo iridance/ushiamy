@@ -120,15 +120,11 @@ impl Session {
         !self.code.is_empty() || self.mode != Mode::Normal
     }
 
-    /// 正在列出同音字：這時該顯示每個字的字碼，下次就知道怎麼打。
-    pub fn is_listing(&self) -> bool {
-        self.listing
-    }
-
     /// 候選字旁要顯示的字碼與注音。
     pub fn hint(&self, table: &Table, c: &Candidate, codes: bool, phonetics: bool) -> String {
         let code = match &c.code {
             Some(code) => Some(code.clone()),
+            // 列出同音字時顯示每個字的字碼，下次就知道怎麼打
             None if self.listing => table.shortest_code(&c.text),
             None if codes => table.shortest_code(&c.text).filter(|s| s.len() < self.code.len()),
             None => None,

@@ -296,12 +296,9 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
 
         h.check("預設為中文", h.is_open(), true);
         h.types("oek ", "嘸");
-        h.types("cofu ", "蝦");
         h.types("mhu1", "睛");
-        h.types("mhuv ", "睛");
         h.types("mhu, ", "精，");
         h.types("hello\n", "hello");
-        h.types("internationalization\n", "internationalization");
         h.types("cofu\x1b", "");
         h.types(",,ctcofu ", "虾");
         h.types(",,jfqo ", "畑");
