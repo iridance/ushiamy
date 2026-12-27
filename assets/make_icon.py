@@ -2,8 +2,9 @@
 
 shrimp-dark.ico   白蝦，給深色模式的輸入法清單
 shrimp-light.ico  黑蝦，給淺色模式
-setup.ico         有底色的版本，給安裝檔（檔案圖示不會跟著深淺色變）
-Ushiamy.icns      同上，給 macOS
+setup.ico         有描邊的版本（outline.svg），給安裝檔與已安裝的應用程式。
+                  這些地方不會跟著深淺色換圖示，所以兩種背景都要看得見
+Ushiamy.icns      有底色的版本（setup.svg），給 macOS
 menu.png、@2x     macOS 選單列圖示，系統會自動配合深淺色上色
 """
 import io
@@ -45,7 +46,7 @@ if __name__ == "__main__":
     shrimp = fill_canvas(render((HERE / "shrimp.svg").read_text(), 2048))
     save("shrimp-dark.ico", shrimp, "#FFFFFF")
     save("shrimp-light.ico", shrimp, "#1A1A1A")
-    save("setup.ico", render((HERE / "setup.svg").read_text(), 1024))
+    save("setup.ico", fill_canvas(render((HERE / "outline.svg").read_text(), 2048)))
     render((HERE / "setup.svg").read_text(), 1024).save(HERE / "Ushiamy.icns")
     for name, size in [("menu.png", 16), ("menu@2x.png", 32)]:
         icon = Image.new("RGBA", (size, size), "#000000")

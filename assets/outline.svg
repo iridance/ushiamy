@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
+  <!-- 與 setup.svg 同一隻蝦，以深色描邊代替底色：深淺背景都看得見 -->
+  <g fill="none" stroke="#1f1f1f" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M48 23C36 13 17 21 17 38C17 51 28 58 40 55" stroke-width="17"/>
+    <path d="M40 55L54 47L51 57L57 64Z" fill="#1f1f1f" stroke-width="7"/>
+    <path d="M52 23C58 24 61 29 61 36M50 27C53 30 54 34 53 38" stroke-width="7.5"/>
+  </g>
+  <path d="M48 23C36 13 17 21 17 38C17 51 28 58 40 55" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M40 55L54 47L51 57L57 64Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M30 14L33 27M13 29L25 33M12 45L24 42M23 58L29 47" stroke="#1f1f1f" stroke-width="2.5"/>
+  <path d="M52 23C58 24 61 29 61 36M50 27C53 30 54 34 53 38" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="45" cy="21" r="2.4" fill="#1f1f1f"/>
+</svg>
