@@ -17,8 +17,6 @@ pub struct Shared {
     pub lang: Cell<Lang>,
     pub table: RefCell<Rc<Table>>,
     pub full_width: Cell<bool>,
-    /// 目前的 Caps Lock 鎖定狀態
-    pub caps: Cell<bool>,
     /// 用 Shift 或選單切換過幾次（只看奇偶）
     pub flipped: Cell<bool>,
     pub panel: RefCell<Option<Rc<Panel>>>,
@@ -41,10 +39,11 @@ pub fn shared() -> Rc<Shared> {
 }
 
 impl Shared {
-    /// Caps Lock 切換時，中英由燈號決定：燈亮就是預設模式的相反，不會和燈號不同步。
+    /// 選 Caps Lock 時由 macOS 在「ABC」與本輸入法之間切換，所以輪到我們時一定是中文；
+    /// 只有選 Shift 時才由我們自己記住中英狀態。
     pub fn is_chinese(&self) -> bool {
         let s = self.settings.get();
-        s.default_chinese ^ self.flipped.get() ^ (s.caps_toggle && self.caps.get())
+        s.caps_toggle || (s.default_chinese ^ self.flipped.get())
     }
 
     pub fn flip(&self) {

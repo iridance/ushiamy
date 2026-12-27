@@ -18,7 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use ushiamy_engine::{Command, Key, Outcome, PAGE, Session};
+use ushiamy_engine::{Command, Outcome, PAGE, Session};
 
 /// 超過這個時間才放開的 Shift 不算「單按」
 const TAP: Duration = Duration::from_millis(500);
@@ -135,7 +135,6 @@ impl Controller {
     fn flags_changed(&self, event: &NSEvent, client: &AnyObject) {
         let (s, flags) = (shared(), event.modifierFlags());
         let before = s.is_chinese();
-        s.caps.set(flags.contains(NSEventModifierFlags::CapsLock));
         let pressed = self.ivars().shift_tap.take();
         if matches!(event.keyCode(), keys::LEFT_SHIFT | keys::RIGHT_SHIFT)
             && !s.settings.get().caps_toggle
@@ -165,20 +164,7 @@ impl Controller {
     fn key_down(&self, event: &NSEvent, client: &AnyObject) -> bool {
         self.ivars().shift_tap.set(None);
         let (s, flags) = (shared(), event.modifierFlags());
-        let settings = s.settings.get();
-        s.caps.set(flags.contains(NSEventModifierFlags::CapsLock));
-        if keys::has_modifier(flags) {
-            return false;
-        }
-        if !s.is_chinese() {
-            // Caps Lock 燈亮著代表英文模式，不是要打大寫，所以由我們送出正確的大小寫
-            if settings.caps_toggle
-                && s.caps.get()
-                && let Some(c) = keys::character(event).filter(char::is_ascii_alphabetic)
-            {
-                self.insert(client, &c.to_string());
-                return true;
-            }
+        if keys::has_modifier(flags) || !s.is_chinese() {
             return false;
         }
         if event.keyCode() == keys::SPACE
@@ -189,13 +175,8 @@ impl Controller {
             self.notify(client, if s.full_width.get() { "全" } else { "半" });
             return true;
         }
-        let Some(key) = keys::translate(event, settings.shift_lowercase, settings.caps_toggle) else {
+        let Some(key) = keys::translate(event, s.settings.get().shift_lowercase) else {
             return false;
-        };
-        // Caps Lock 燈亮著時放行會打出相反的大小寫，要自己送
-        let key = match key {
-            Key::Letter { c, .. } if settings.caps_toggle && s.caps.get() => Key::Letter { c, native: false },
-            key => key,
         };
         let table = s.table.borrow().clone();
         let outcome = {
@@ -326,7 +307,6 @@ impl Controller {
 
     fn activate(&self, client: Option<&AnyObject>) {
         let s = shared();
-        s.caps.set(NSEvent::modifierFlags_class().contains(NSEventModifierFlags::CapsLock));
         if let Some(client) = client {
             // 字根以美式鍵盤為準，不受使用者其他鍵盤配置影響
             let layout = NSString::from_str("com.apple.keylayout.ABC");

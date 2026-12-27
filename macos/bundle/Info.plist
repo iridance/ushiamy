@@ -78,6 +78,8 @@
 	<string>io.github.iridance.inputmethod.Ushiamy</string>
 	<key>TISIntendedLanguage</key>
 	<string>zh-Hant</string>
+	<key>TICapsLockLanguageSwitchCapable</key>
+	<true/>
 	<key>TISIconIsTemplate</key>
 	<true/>
 	<key>tsInputMethodCharacterRepertoireKey</key>

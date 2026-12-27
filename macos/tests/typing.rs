@@ -104,7 +104,12 @@ mod mac {
                 _ => 0, // 其他鍵只看字元
             };
             let plain = if extra.contains(SHIFT) { c.to_ascii_uppercase() } else { c };
-            let text = if flags.contains(CAPS) { plain.to_ascii_uppercase() } else { plain };
+            // Shift 反轉 Caps Lock 的大小寫
+            let text = match (flags.contains(CAPS), extra.contains(SHIFT)) {
+                (true, false) => plain.to_ascii_uppercase(),
+                (true, true) => plain.to_ascii_lowercase(),
+                _ => plain,
+            };
             let (text, plain) = (text.to_string(), plain.to_string());
             if !self.event(NSEventType::KeyDown, flags, &text, &plain, code) && !extra.contains(NSEventModifierFlags::Command) {
                 self.client.ivars().text.borrow_mut().push_str(&text);
@@ -225,15 +230,16 @@ mod mac {
         app.key('c', NSEventModifierFlags::Command);
         app.expect("Command 快速鍵不攔截", "");
 
-        app.typing("na");
+        // 平常由系統切到 ABC；燈亮代表長按鎖定大寫，照一般鍵盤規則
         app.flags_changed(CAPS, 57);
-        app.expect("Caps Lock 切到英文時送出字母", "na");
-        app.typing("abc1");
-        app.key('d', SHIFT);
-        app.expect("燈亮時仍是小寫", "abc1D");
+        app.typing("ab");
+        app.key('c', SHIFT);
+        app.expect("鎖定大寫時直接出英文", "ABc");
         app.flags_changed(NONE, 57);
+        app.flags_changed(SHIFT, 56);
+        app.flags_changed(NONE, 56);
         app.typing("na ");
-        app.expect("Caps Lock 切回中文", "測");
+        app.expect("選 Caps Lock 時單按 Shift 不切換", "測");
 
         shared().set_switch(Switch::CapsToggle, false);
         app.flags_changed(SHIFT, 56);
@@ -249,8 +255,6 @@ mod mac {
         app.flags_changed(NONE, 56);
         app.typing("na ");
         app.expect("Shift+字母不算單按", "B測");
-        shared().set_switch(Switch::CapsToggle, true);
-
         app.key(' ', SHIFT);
         app.key('1', NONE);
         app.expect("全形", "１");
@@ -267,6 +271,9 @@ mod mac {
         let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*item] };
         app.check("選單可改設定", shared().settings.get().default_chinese, false);
         app.check("改預設模式不影響目前狀態", shared().is_chinese(), true);
+        shared().flip();
+        shared().set_switch(Switch::CapsToggle, true);
+        app.check("改回 Caps Lock 一定是中文", shared().is_chinese(), true);
 
         if let Ok(dir) = std::env::var("USHIAMY_SHOTS") {
             screenshots(mtm, &dir);
