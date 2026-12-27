@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [asis, squirrel-adhoc, no-template, no-parent-lang, squirrel-keys, minimal-parent]
+        variant: [fresh, upgrade, chinese]
     runs-on: macos-15-intel
     timeout-minutes: 8
     env:
@@ -27,31 +27,30 @@ jobs:
       - run: |
           set +e; mkdir shots
           at() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >/dev/null; sleep 2; }
-          M=io.github.iridance.inputmethod.Ushiamy.Hant
-          D="ComponentInputModeDict:tsInputModeListKey:$M"
-          pb() { sudo /usr/libexec/PlistBuddy -c "$1" "$APP/Contents/Info.plist"; }
-          if [ "$V" = squirrel-adhoc ]; then
-            APP="/Library/Input Methods/Squirrel.app"
-            brew install --cask squirrel-app 2>&1 | grep installer
-            killall Squirrel; sudo codesign --force --deep --sign - "$APP"
-          else
-            APP="/Library/Input Methods/Ushiamy.app"
-            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n installer -D pkg
-            pkgutil --expand-full pkg/Ushiamy.pkg x; sudo cp -R "$(find x -name Ushiamy.app -maxdepth 4 | head -1)" "/Library/Input Methods/"
-            case $V in
-              no-template) pb "Delete :TISIconIsTemplate"; pb "Delete :$D:TISIconIsTemplate" ;;
-              no-parent-lang) pb "Delete :TISIntendedLanguage" ;;
-              squirrel-keys) pb "Set :$D:tsInputModeScriptKey smUnicodeScript"; pb "Add :$D:tsInputModeKeyEquivalentModifiersKey integer 4608"; pb "Set :$D:tsInputModeCharacterRepertoireKey:1 Hans" ;;
-              minimal-parent) for k in TISIntendedLanguage TISIconIsTemplate tsInputMethodCharacterRepertoireKey tsInputMethodIconFileKey LSHasLocalizedDisplayName; do pb "Delete :$k"; done ;;
-            esac
-            sudo codesign --force --sign - "$APP"
-            "$APP/Contents/MacOS/Ushiamy" install; "$APP/Contents/MacOS/Ushiamy" status
+          key() { osascript -e "tell application \"System Events\" to key code $1"; sleep 0.4; }
+          shot() { sleep 1; screencapture -x "shots/$V-$1.png"; }
+          ime="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
+          settings() { killall "System Settings"; sleep 1; open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"; sleep 6; }
+          [ $V = chinese ] && defaults write -g AppleLanguages '("zh-Hant-TW", "en-US")'
+          if [ $V = upgrade ]; then
+            gh run download 52100945671 -R "$GITHUB_REPOSITORY" -n macos -D old
+            sudo installer -pkg "$(find old -name '*.pkg')" -target /
+            settings; shot 0; at 1019 617; at 1262 559; at 656 731
+            osascript -e 'tell application "System Events" to keystroke "Chinese, T"'; shot 1
           fi
-          codesign -dv "$APP" 2>&1 | grep Signature
-          open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"; sleep 6
-          screencapture -x "shots/$V-1.png"; at 1019 617; at 1262 559; at 656 731
-          osascript -e 'tell application "System Events" to keystroke "Chinese, T"'; sleep 3
-          screencapture -x "shots/$V-2.png"
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n installer -D pkg
+          sudo installer -pkg pkg/Ushiamy.pkg -target /
+          "$ime" status
+          printf '%%chardef begin\nna 測\nna 試\nnab 蝦\n%%chardef end\n' > test.cin; "$ime" import test.cin
+          settings; shot 2; at 1019 617; at 1262 559; at 656 731
+          [ $V = chinese ] || osascript -e 'tell application "System Events" to keystroke "Chinese, T"'
+          shot 3; at 1185 675; shot 4
+          echo "--- 按加入後"; "$ime" status; defaults read com.apple.HIToolbox AppleEnabledInputSources
+          "$ime" install --select; echo "select=$?"
+          killall "System Settings"
+          echo x > note.txt; open -e note.txt; sleep 5; key 119; key 45; key 0; shot 5; key 49; shot 6
+          osascript -e 'tell application "TextEdit" to get text of document 1' | sed 's/^/typed: /'
+          ps aux | grep '[U]shiamy.app' | cut -c1-120
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
