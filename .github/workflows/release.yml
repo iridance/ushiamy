@@ -1,0 +1,120 @@
+# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 上試裝 → 發布 Release。
+# 手動執行（workflow_dispatch）只測試與建置，不會發布。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.101.0"
+  LLVM_MINGW_VERSION: "20261215"
+  LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 標籤必須與 Cargo.toml 的版本一致
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "::error::標籤 $GITHUB_REF_NAME 與 Cargo.toml 的版本 $version 不同"; exit 1; }
+
+      - name: 安裝 Rust 與 llvm-mingw
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal \
+            --target x86_64-pc-windows-gnullvm,i686-pc-windows-gnullvm
+          rustup default "$RUST_VERSION"
+          name="llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$name.tar.xz"
+          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum -c
+          tar -xf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
+          echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+
+      - run: cargo test --locked
+      - run: ./build.sh
+      - name: 計算 SHA-256
+        run: cd dist && sha256sum UshiamySetup.exe | tee UshiamySetup.exe.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: dist/
+          if-no-files-found: error
+
+  # 主機沒有裝過官方嘸蝦米，等同全新電腦
+  install:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+      - name: 安裝、載入、移除
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Run { & ./UshiamySetup.exe @args; if ($LASTEXITCODE) { throw "$args 失敗（$LASTEXITCODE）" } }
+          Set-Content test.cin "%chardef begin`na 測`nab 試`n%chardef end" -Encoding utf8
+          Run install --cin test.cin
+          Run status
+
+          $clsid = '{6C1E6A52-3F0B-4C3E-9D5B-7A52E1C84F10}'
+          foreach ($view in 'Registry64', 'Registry32') {
+            $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $view).OpenSubKey("Software\Classes\CLSID\$clsid\InprocServer32")
+            if (-not $key) { throw "$view 沒有登錄" }
+            $dll = $key.GetValue('')
+            if (-not (Test-Path $dll)) { throw "找不到 $dll" }
+            "$view $dll"
+          }
+          if (-not (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy")) { throw '沒有字根表' }
+          $create = "[void][Activator]::CreateInstance([Type]::GetTypeFromCLSID('$clsid')); 'DLL 可載入'"
+          foreach ($dir in 'System32', 'SysWOW64') {
+            & "$env:windir\$dir\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command $create
+            if ($LASTEXITCODE) { throw "$dir 載入 DLL 失敗" }
+          }
+
+          Run uninstall
+          if (Test-Path "Registry::HKLM\Software\Classes\CLSID\$clsid") { throw '移除後仍有登錄' }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+      - name: 發布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c UshiamySetup.exe.sha256
+          cat > notes.md <<'NOTES'
+          下載 `UshiamySetup.exe`，雙擊即可安裝，再按 Win+空白鍵切換到「有蝦米」。
+
+          - **需要自備字根表**：會自動讀取已安裝的官方嘸蝦米；沒有安裝時，請選擇自己的 `liu-uni.tab` 或 `.cin` 檔。
+          - 安裝檔沒有數位簽章，Windows 可能會跳出安全警告；可用 `.sha256` 檔核對內容。
+          - 更新後，已開啟的程式要重開（或登出 Windows 再登入）才會使用新版。
+
+          非官方專案，與行易有限公司無關。授權為 MIT + Commons Clause，禁止收費販售。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "有蝦米 $GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes UshiamySetup.exe UshiamySetup.exe.sha256

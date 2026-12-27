@@ -5,7 +5,7 @@
 
 ## 安裝
 
-執行 `dist/UshiamySetup.exe`（雙擊即安裝），再按 <kbd>Win</kbd>+<kbd>空白鍵</kbd> 切換。
+從 [Releases](https://github.com/iridance/ushiamy/releases/latest) 下載 `UshiamySetup.exe`，雙擊即安裝，再按 <kbd>Win</kbd>+<kbd>空白鍵</kbd> 切換。
 可與官方版並存。沒有安裝官方版時會跳出選檔視窗，可選：
 
 - 官方 `liu-uni.tab`（同目錄若有 `liu-uni2`–`4.tab`，會一併匯入簡體、打繁出簡、日文）
@@ -62,6 +62,10 @@
     cargo test          # 引擎測試，任何平台都能跑
     ./build.sh          # 產生 dist/UshiamySetup.exe
     ./test-windows.sh   # 從 WSL 在 Windows 上做端對端測試
+
+發布新版：改 `Cargo.toml` 的 `version`，commit 後推送同版本的標籤，GitHub Actions 會測試、建置、試裝並發布安裝檔：
+
+    git tag v0.1.0 && git push origin v0.1.0
 
 | 目錄 | 內容 |
 | --- | --- |
