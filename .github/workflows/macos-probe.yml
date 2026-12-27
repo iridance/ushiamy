@@ -16,40 +16,44 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Ushiamy, Squirrel]
+        variant: [asis, squirrel-adhoc, no-template, no-parent-lang, squirrel-keys, minimal-parent]
     runs-on: macos-15-intel
-    timeout-minutes: 10
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ inputs.run_id }}
-      APP: ${{ matrix.app }}
+      V: ${{ matrix.variant }}
     steps:
       - run: |
-          set +e; mkdir shots; swvers=$(sw_vers -productVersion); echo "macOS $swvers"
-          state() {
-            echo "--- $1"
-            defaults read com.apple.HIToolbox AppleEnabledInputSources | grep -iE 'bundle|mode|name'
-            defaults read com.apple.inputsources
-          }
+          set +e; mkdir shots
           at() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >/dev/null; sleep 2; }
-          shot() { sleep 1; screencapture -x "shots/$APP-$1.png"; }
-          settings() { killall "System Settings"; sleep 2; open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"; sleep 6; }
-          state 安裝前
-          if [ $APP = Ushiamy ]; then
-            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n installer -D pkg; sudo installer -pkg pkg/Ushiamy.pkg -target /
-          else brew install --cask squirrel-app 2>&1 | grep installer; fi
-          codesign -dv "/Library/Input Methods/$APP.app" 2>&1 | grep -E 'Identifier|Signature|flags|Team'
-          state 安裝後
-          settings; shot 1; at 1019 617; shot 2; state 允許後
-          at 1262 559; shot 3; at 656 731; shot 4
-          osascript -e 'tell application "System Events" to keystroke "Chinese"'; shot 5
-          killall "System Settings" TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd
-          state 重啟輸入服務後
-          settings; shot 6; at 1262 559; shot 7
-          echo "--- 系統紀錄"
-          log show --last 6m --style compact --predicate "eventMessage CONTAINS[c] \"$APP\" AND NOT process IN {\"installd\",\"installer\",\"bash\",\"mds\",\"mds_stores\",\"package_script_service\"}" | cut -c1-330 | tail -90
+          M=io.github.iridance.inputmethod.Ushiamy.Hant
+          D="ComponentInputModeDict:tsInputModeListKey:$M"
+          pb() { sudo /usr/libexec/PlistBuddy -c "$1" "$APP/Contents/Info.plist"; }
+          if [ "$V" = squirrel-adhoc ]; then
+            APP="/Library/Input Methods/Squirrel.app"
+            brew install --cask squirrel-app 2>&1 | grep installer
+            killall Squirrel; sudo codesign --force --deep --sign - "$APP"
+          else
+            APP="/Library/Input Methods/Ushiamy.app"
+            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n installer -D pkg
+            pkgutil --expand-full pkg/Ushiamy.pkg x; sudo cp -R "$(find x -name Ushiamy.app -maxdepth 4 | head -1)" "/Library/Input Methods/"
+            case $V in
+              no-template) pb "Delete :TISIconIsTemplate"; pb "Delete :$D:TISIconIsTemplate" ;;
+              no-parent-lang) pb "Delete :TISIntendedLanguage" ;;
+              squirrel-keys) pb "Set :$D:tsInputModeScriptKey smUnicodeScript"; pb "Add :$D:tsInputModeKeyEquivalentModifiersKey integer 4608"; pb "Set :$D:tsInputModeCharacterRepertoireKey:1 Hans" ;;
+              minimal-parent) for k in TISIntendedLanguage TISIconIsTemplate tsInputMethodCharacterRepertoireKey tsInputMethodIconFileKey LSHasLocalizedDisplayName; do pb "Delete :$k"; done ;;
+            esac
+            sudo codesign --force --sign - "$APP"
+            "$APP/Contents/MacOS/Ushiamy" install; "$APP/Contents/MacOS/Ushiamy" status
+          fi
+          codesign -dv "$APP" 2>&1 | grep Signature
+          open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"; sleep 6
+          screencapture -x "shots/$V-1.png"; at 1019 617; at 1262 559; at 656 731
+          osascript -e 'tell application "System Events" to keystroke "Chinese, T"'; sleep 3
+          screencapture -x "shots/$V-2.png"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: probe-${{ matrix.app }}
+          name: probe-${{ matrix.variant }}
           path: shots/
