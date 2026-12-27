@@ -1,0 +1,11 @@
+#!/bin/sh
+# 安裝後：結束執行中的舊版（系統會自動啟動新版），再替目前登入的使用者登錄輸入法。
+app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
+user=$(stat -f %Su /dev/console)
+[ "$user" = root ] && exit 0
+uid=$(id -u "$user")
+as_user() { launchctl asuser "$uid" sudo -u "$user" "$@"; }
+killall -u "$user" Ushiamy 2>/dev/null
+# macOS 12 起，第三方輸入法要由使用者自己允許；還沒啟用時直接打開設定畫面
+as_user "$app" install || as_user open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+exit 0

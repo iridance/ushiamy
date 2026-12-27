@@ -24,7 +24,9 @@ codesign --verify --strict "$app"
 # 不允許 Installer 把新版裝到別處的同名 .app 上
 pkgbuild --analyze --root "$work/root" "$work/component.plist"
 plutil -replace 0.BundleIsRelocatable -bool NO "$work/component.plist"
-pkgbuild --root "$work/root" --component-plist "$work/component.plist" --scripts macos/pkg \
+pkgbuild --root "$work/root" --component-plist "$work/component.plist" --scripts macos/pkg/scripts \
   --identifier io.github.iridance.inputmethod.Ushiamy --version "$version" \
-  --install-location "/Library/Input Methods" dist/Ushiamy.pkg
+  --install-location "/Library/Input Methods" "$work/component.pkg"
+productbuild --distribution macos/pkg/distribution.xml --resources macos/pkg/resources \
+  --package-path "$work" dist/Ushiamy.pkg
 ls -lh dist/Ushiamy.pkg

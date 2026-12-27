@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>有蝦米</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_localSystem="true"/>
+  <volume-check><allowed-os-versions><os-version min="12.0"/></allowed-os-versions></volume-check>
+  <conclusion file="conclusion.html" mime-type="text/html"/>
+  <choices-outline><line choice="main"/></choices-outline>
+  <choice id="main" title="有蝦米"><pkg-ref id="io.github.iridance.inputmethod.Ushiamy"/></choice>
+  <pkg-ref id="io.github.iridance.inputmethod.Ushiamy">component.pkg</pkg-ref>
+</installer-gui-script>

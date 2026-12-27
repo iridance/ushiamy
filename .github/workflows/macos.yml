@@ -37,7 +37,7 @@ jobs:
           path: shots/
 
   package:
-    runs-on: macos-15
+    runs-on: macos-15-intel # 測試用 Apple 晶片，打包與試裝用 Intel，兩種都驗到
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +65,7 @@ jobs:
         run: |
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" & pid=$!
           sleep 5; kill -0 $pid && kill $pid
-      - name: 系統有列出並啟用輸入法
+      - name: 系統有列出輸入法
         run: |
           app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
           "$app" status
@@ -74,4 +74,5 @@ jobs:
           "$app" install || true
           "$app" status | tee status.txt
           defaults read com.apple.HIToolbox AppleEnabledInputSources || true
-          grep -q 'enabled=true selectable=true' status.txt
+          # macOS 要求使用者親自允許才會啟用，這裡只能確認有列出且可選用
+          grep -q 'selectable=true' status.txt
