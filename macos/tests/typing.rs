@@ -187,7 +187,7 @@ mod mac {
         println!("建立 controller");
         let client = Client::new();
         let controller: Option<Retained<Controller>> = unsafe {
-            msg_send![Controller::alloc(), initWithServer: None::<&AnyObject>, delegate: None::<&AnyObject>, client: &*client]
+            msg_send![Controller::alloc(), initWithServer: None::<&AnyObject>, delegate: None::<&AnyObject>, client: None::<&AnyObject>] // IMKit 只收自己的代理物件
         };
         let app = App {
             client,

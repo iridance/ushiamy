@@ -70,6 +70,11 @@ pub fn install(select: bool) -> Result<(), String> {
     for source in &found {
         check("啟用", unsafe { TISEnableInputSource(&**source) })?;
     }
+    // 回報成功不代表真的啟用，由系統的清單確認
+    let enabled = || sources().iter().any(|s| flag(s, unsafe { kTISPropertyInputSourceIsEnabled }));
+    if !(0..10).any(|_| enabled() || { std::thread::sleep(std::time::Duration::from_millis(300)); false }) {
+        return Err("系統沒有啟用，請到「系統設定 → 鍵盤 → 輸入方式」加入「有蝦米」".into());
+    }
     if select {
         let usable = found.iter().find(|s| flag(s, unsafe { kTISPropertyInputSourceIsSelectCapable }));
         check("切換", usable.map_or(-1, |s| unsafe { TISSelectInputSource(&**s) }))?;
