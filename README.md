@@ -1,17 +1,23 @@
 # 有蝦米（ushiamy）
 
 以 Rust 重寫的無蝦米輸入法：Windows 11 使用 TSF（Text Services Framework），macOS 版使用 InputMethodKit，正在測試中。
-非官方專案，與行易有限公司無關。**不含字根表**：安裝時會讀取你電腦上已安裝的官方嘸蝦米；沒有安裝時，會請你自己指定字根表檔案。
+非官方專案，與行易有限公司無關。**不含字根表**：安裝時會讀取你電腦上已安裝的官方嘸蝦米；沒有安裝時，裝好後再自己匯入字根表檔案。
 
 ## 安裝
 
-從 [Releases](https://github.com/iridance/ushiamy/releases/latest) 下載 `UshiamySetup.exe`，雙擊即安裝，再按 <kbd>Win</kbd>+<kbd>空白鍵</kbd> 切換。
-可與官方版並存。沒有安裝官方版時會跳出選檔視窗，可選：
+從 [Releases](https://github.com/iridance/ushiamy/releases/latest) 下載 `UshiamySetup.exe`，雙擊後照視窗指示安裝，再按 <kbd>Win</kbd>+<kbd>空白鍵</kbd> 切換。
+可與官方版並存。安裝時會自動讀取官方版的字根表；沒有安裝官方版時，裝好後在工作列的「中／英」圖示按右鍵，選「匯入字根表」，可選：
 
 - 官方 `liu-uni.tab`（同目錄若有 `liu-uni2`–`4.tab`，會一併匯入簡體、打繁出簡、日文）
 - `.cin` 字根表（UTF-8 或 UTF-16，只有繁體模式）
 
-想改用其他字根表時，在工作列的「中／英」圖示按右鍵，選「匯入字根表」。其他指令見 `UshiamySetup.exe help`。
+想改用其他字根表時，同樣選「匯入字根表」。其他指令見 `UshiamySetup.exe help`。
+
+無聲安裝不顯示視窗，成功時結束代碼為 0；請在系統管理員的終端機執行，否則 Windows 仍會詢問授權：
+
+    UshiamySetup.exe install --silent                      # 有官方版時自動讀取字根表
+    UshiamySetup.exe install --silent --tab liu-uni.tab    # 指定字根表
+    UshiamySetup.exe uninstall --silent
 
 ### macOS（測試中）
 
@@ -33,9 +39,7 @@
 
 ### Windows
 
-在 `UshiamySetup.exe` 所在的資料夾打開終端機執行（檔案已刪除時，重新下載即可）：
-
-    .\UshiamySetup.exe uninstall
+到「設定 → 應用程式 → 已安裝的應用程式」移除「有蝦米輸入法」。
 
 會移除輸入法、登錄資料與匯入的字根表。還有程式在使用的檔案，會在下次開機時刪除。
 自訂詞與設定會保留；要一併清除時，在 PowerShell 執行：

@@ -7,6 +7,8 @@ mod pick;
 mod register;
 #[cfg(windows)]
 mod running;
+#[cfg(windows)]
+mod ui;
 
 #[cfg(windows)]
 fn main() {

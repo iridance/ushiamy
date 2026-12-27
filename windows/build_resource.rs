@@ -1,6 +1,7 @@
 // tip 與 setup 共用的 build script 片段：把圖示與版本資訊編進資源。
-/// `icons` 依序編號；`file` 與 `description` 是版本資訊裡的檔名與說明，版本取自 Cargo.toml。
-fn embed_resources(icons: &[&str], file: &str, description: &str) {
+/// `icons` 依序編號；`manifest` 是應用程式資訊清單，空字串代表沒有；
+/// `file` 與 `description` 是版本資訊裡的檔名與說明，版本取自 Cargo.toml。
+fn embed_resources(icons: &[&str], manifest: &str, file: &str, description: &str) {
     use std::{env, path::PathBuf, process::Command};
     println!("cargo:rerun-if-changed=../build_resource.rs");
     for name in icons {
@@ -16,6 +17,10 @@ fn embed_resources(icons: &[&str], file: &str, description: &str) {
         .enumerate()
         .map(|(i, name)| format!("{} ICON \"{}\"\n", i + 1, assets.join(name).display()))
         .collect();
+    if !manifest.is_empty() {
+        println!("cargo:rerun-if-changed={manifest}");
+        script += &format!("1 24 \"{}\"\n", env::current_dir().unwrap().join(manifest).display()); // RT_MANIFEST
+    }
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let part = |name: &str| env::var(format!("CARGO_PKG_VERSION_{name}")).unwrap();
     let number = format!("{},{},{},0", part("MAJOR"), part("MINOR"), part("PATCH"));

@@ -1,14 +1,17 @@
 //! 向 COM 與 TSF 登錄。
 
 use ushiamy_shared::*;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
+use std::process::Stdio;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::*;
-use windows_core::{BOOL, GUID, HSTRING, Interface, PCWSTR, Result, s, w};
+use windows_core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, Result, s, w};
 
 const CATEGORIES: [GUID; 7] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -123,16 +126,139 @@ pub fn unregister() -> Result<()> {
     delete_class(KEY_WOW64_32KEY)
 }
 
-/// 把輸入法加入（或移出）目前使用者的語言清單。
-pub fn set_user_profile(enabled: bool) -> bool {
-    let tip = HSTRING::from(format!("{LANGID:04x}:{{{CLSID_SERVICE:?}}}{{{GUID_PROFILE:?}}}"));
-    type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
+/// 語言清單裡代表本輸入法的字串
+fn tip() -> String {
+    format!("{LANGID:04X}:{{{CLSID_SERVICE:?}}}{{{GUID_PROFILE:?}}}")
+}
+
+const LANGUAGES: PCWSTR = w!("Control Panel\\International\\User Profile");
+
+/// 「設定 → 語言」實際使用的清單裡有沒有本輸入法。
+///
+/// 剛安裝完時，右下角的輸入法選單可能已經看得到，清單裡卻沒有，所以要另外確認。
+pub fn in_language_list() -> bool {
     unsafe {
-        let Ok(input) = LoadLibraryExW(w!("input.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else {
+        let mut root = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, LANGUAGES, None, KEY_READ, &mut root) != ERROR_SUCCESS {
             return false;
-        };
-        let Some(f) = GetProcAddress(input, s!("InstallLayoutOrTip")) else { return false };
-        let install: InstallLayoutOrTip = std::mem::transmute(f);
-        install(PCWSTR(tip.as_ptr()), u32::from(!enabled)).as_bool() // 1 = ILOT_UNINSTALL
+        }
+        let tip = HSTRING::from(tip());
+        let mut found = false;
+        for i in 0.. {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            let status = RegEnumKeyExW(root, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None);
+            if found || status != ERROR_SUCCESS {
+                break;
+            }
+            found = RegGetValueW(root, PCWSTR(name.as_ptr()), &tip, RRF_RT_ANY, None, None, None) == ERROR_SUCCESS;
+        }
+        let _ = RegCloseKey(root);
+        found
     }
+}
+
+/// 把輸入法加入（或移出）目前使用者的語言清單，回傳清單是否真的變成要求的樣子。
+pub fn set_user_profile(enabled: bool) -> bool {
+    // InstallLayoutOrTip 的回傳值不可靠，以讀回的結果為準；沒寫進去時改用 PowerShell 的語言清單指令
+    let applied = || {
+        (0..10).any(|_| {
+            in_language_list() == enabled || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                false
+            }
+        })
+    };
+    install_layout(enabled);
+    applied() || (edit_language_list(enabled) && applied())
+}
+
+fn install_layout(enabled: bool) {
+    type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
+    let tip = HSTRING::from(tip());
+    unsafe {
+        let Ok(input) = LoadLibraryExW(w!("input.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
+        let Some(f) = GetProcAddress(input, s!("InstallLayoutOrTip")) else { return };
+        let install: InstallLayoutOrTip = std::mem::transmute(f);
+        let _ = install(PCWSTR(tip.as_ptr()), u32::from(!enabled)); // 1 = ILOT_UNINSTALL
+    }
+}
+
+/// 沒有繁體中文（台灣）時會一併加入這個語言。
+fn edit_language_list(enabled: bool) -> bool {
+    let tip = tip();
+    let change = if enabled {
+        format!(
+            "if (-not $zh) {{ $zh = (New-WinUserLanguageList zh-Hant-TW)[0]; $list.Add($zh) }}
+             if ($zh.InputMethodTips -notcontains '{tip}') {{ $zh.InputMethodTips.Add('{tip}') }}"
+        )
+    } else {
+        format!(
+            "foreach ($lang in $list) {{
+                 foreach ($t in @($lang.InputMethodTips | Where-Object {{ $_ -eq '{tip}' }})) {{ [void]$lang.InputMethodTips.Remove($t) }}
+             }}"
+        )
+    };
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'
+         $list = Get-WinUserLanguageList
+         $zh = $list | Where-Object {{ $_.LanguageTag -in 'zh-Hant-TW', 'zh-TW' }} | Select-Object -First 1
+         {change}
+         Set-WinUserLanguageList $list -Force"
+    );
+    let Some(windows) = std::env::var_os("SystemRoot") else { return false };
+    let powershell = Path::new(&windows).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    std::process::Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// 讓目前登入的工作階段立刻切換到本輸入法。
+pub fn activate() -> Result<()> {
+    unsafe {
+        let profiles: ITfInputProcessorProfiles =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
+        profiles.cast::<ITfInputProcessorProfileMgr>()?.ActivateProfile(
+            TF_PROFILETYPE_INPUTPROCESSOR, LANGID, &CLSID_SERVICE, &GUID_PROFILE, HKL::default(),
+            TF_IPPMF_FORSESSION | TF_IPPMF_ENABLEPROFILE | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE)
+    }
+}
+
+const APP_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ushiamy");
+
+/// 登錄到「設定 → 已安裝的應用程式」，可以從那裡移除。
+pub fn add_app(root: &Path, setup: &Path, size_kb: u32) -> Result<()> {
+    let exe = setup.display();
+    let texts = [
+        (w!("DisplayName"), format!("{NAME}輸入法")),
+        (w!("DisplayVersion"), env!("CARGO_PKG_VERSION").into()),
+        (w!("Publisher"), "iridance".into()),
+        (w!("DisplayIcon"), format!("{exe}")),
+        (w!("InstallLocation"), format!("{}", root.display())),
+        (w!("URLInfoAbout"), "https://github.com/iridance/ushiamy".into()),
+        (w!("UninstallString"), format!("\"{exe}\" uninstall")),
+        (w!("QuietUninstallString"), format!("\"{exe}\" uninstall --silent")),
+    ];
+    let numbers = [(w!("NoModify"), 1), (w!("NoRepair"), 1), (w!("EstimatedSize"), size_kb)];
+    unsafe {
+        for (name, text) in texts {
+            let text = HSTRING::from(text);
+            let bytes = (text.len() as u32 + 1) * 2;
+            RegSetKeyValueW(HKEY_LOCAL_MACHINE, APP_KEY, name, REG_SZ.0, Some(text.as_ptr().cast()), bytes).ok()?;
+        }
+        for (name, n) in numbers {
+            RegSetKeyValueW(HKEY_LOCAL_MACHINE, APP_KEY, name, REG_DWORD.0, Some((&raw const n).cast()), 4).ok()?;
+        }
+    }
+    Ok(())
+}
+
+pub fn remove_app() -> Result<()> {
+    let status = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, APP_KEY) };
+    if status == ERROR_FILE_NOT_FOUND { Ok(()) } else { status.ok() }
 }

@@ -490,7 +490,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             h.check("提示可多選", (s.show_hints, s.show_phonetics), (true, true));
             // 第 11–13 項：交給設定程式
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
-            for (n, want) in [(11, "edit"), (12, "import --last --pause"), (13, "import --pick --pause")] {
+            for (n, want) in [(11, "edit"), (12, "import --last"), (13, "import --pick")] {
                 let _ = std::fs::remove_file(&record);
                 menu([vec![down; n], vec![enter]].concat(), None);
                 let ran = (0..50).find_map(|_| {

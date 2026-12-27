@@ -69,8 +69,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Run { & ./UshiamySetup.exe @args; if ($LASTEXITCODE) { throw "$args 失敗（$LASTEXITCODE）" } }
           Set-Content test.cin "%chardef begin`na 測`nab 試`n%chardef end" -Encoding utf8
-          Run install --cin test.cin
+          # 沒有字根表也要能安裝，之後再匯入
+          Run install --silent
+          if (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy") { throw '不該有字根表' }
+          Run install --silent --cin test.cin
           Run status
+
+          # 右下角看得到輸入法不代表加入了語言清單，兩者要分開檢查
+          $tip = '0404:{6C1E6A52-3F0B-4C3E-9D5B-7A52E1C84F10}{0D9B3C77-52A4-4B1F-8A36-B0F4C92E6D21}'
+          function Tips { powershell.exe -NoProfile -Command '(Get-WinUserLanguageList).InputMethodTips' }
+          if ((Tips) -notcontains $tip) { throw '沒有加入語言清單' }
+          $app = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ushiamy'
+          if (-not (Test-Path $app)) { throw '「已安裝的應用程式」裡沒有' }
 
           $clsid = '{6C1E6A52-3F0B-4C3E-9D5B-7A52E1C84F10}'
           foreach ($view in 'Registry64', 'Registry32') {
@@ -88,7 +98,7 @@ jobs:
           # 輸入法選單的「套用自訂詞」：用安裝目錄裡的設定程式，沿用上次的字根表
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           Add-Content "$env:APPDATA\Ushiamy\user.txt" 'zz 自訂' -Encoding utf8
-          $out = & (Join-Path (Split-Path $dll) UshiamySetup.exe) import --last | Out-String
+          $out = & (Join-Path (Split-Path $dll) UshiamySetup.exe) import --last --silent | Out-String
           $out
           if ($LASTEXITCODE -or $out -notmatch '含自訂詞 1 筆') { throw '沒有套用自訂詞' }
           $create = "[void][Activator]::CreateInstance([Type]::GetTypeFromCLSID('$clsid')); 'DLL 可載入'"
@@ -97,7 +107,9 @@ jobs:
             if ($LASTEXITCODE) { throw "$dir 載入 DLL 失敗" }
           }
 
-          Run uninstall
+          Run uninstall --silent
+          if ((Tips) -contains $tip) { throw '移除後仍在語言清單' }
+          if (Test-Path $app) { throw '移除後仍在「已安裝的應用程式」' }
           if (Test-Path "Registry::HKLM\Software\Classes\CLSID\$clsid") { throw '移除後仍有登錄' }
 
   macos:
@@ -124,10 +136,10 @@ jobs:
         run: |
           sha256sum -c UshiamySetup.exe.sha256 Ushiamy.pkg.sha256
           cat > notes.md <<'NOTES'
-          - **Windows**：下載 `UshiamySetup.exe`，雙擊即可安裝，再按 Win+空白鍵切換到「有蝦米」。
+          - **Windows**：下載 `UshiamySetup.exe`，雙擊後照視窗指示安裝，再按 Win+空白鍵切換到「有蝦米」。
           - **macOS（測試中）**：建議用終端機指令安裝，步驟見 [README](https://github.com/iridance/ushiamy#macos測試中)；也可以下載 `Ushiamy.pkg`。
 
-          - **需要自備字根表**：會自動讀取已安裝的官方嘸蝦米；沒有安裝時，請選擇自己的 `liu-uni.tab` 或 `.cin` 檔。
+          - **需要自備字根表**：會自動讀取已安裝的官方嘸蝦米；沒有安裝時，裝好後再匯入自己的 `liu-uni.tab` 或 `.cin` 檔。
           - 安裝檔沒有受信任的數位簽章，Windows 與 macOS 可能會跳出安全警告或擋下；可用 `.sha256` 檔核對內容。簽章規劃見 [Code signing policy](https://github.com/iridance/ushiamy/blob/main/CODE_SIGNING_POLICY.md)。
           - 移除方式見 [README](https://github.com/iridance/ushiamy#移除)。
           - Windows 更新後，已開啟的程式要重開（或登出再登入）才會使用新版。
