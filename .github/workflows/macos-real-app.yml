@@ -1,5 +1,5 @@
-# 手動執行：安裝指定執行產生的 PKG，截下系統設定的「加入輸入方式」清單。
-name: macos-settings
+# 手動執行：安裝指定執行產生的 PKG，在系統設定允許輸入法，再到「文字編輯」實際打字。
+name: macos-real-app
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  settings:
+  real-app:
     runs-on: macos-15-intel
     timeout-minutes: 12
     env:
@@ -23,26 +23,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 安裝有蝦米，另裝鼠鬚管作對照
+      - name: 安裝並匯入測試用字根表
         run: |
           gh run download "$RUN_ID" -n installer -D pkg
           sudo installer -pkg pkg/Ushiamy.pkg -target /
-          brew install --cask squirrel-app || brew install --cask squirrel || true
-          ls -la "/Library/Input Methods" "/Library/Input Methods/Ushiamy.app/Contents/Resources"
+          printf '%%chardef begin\nna 測\nna 試\nnab 蝦\n%%chardef end\n' > test.cin
+          "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" import test.cin
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" status
           spctl -a -vv "/Library/Input Methods/Ushiamy.app" 2>&1 || true
-      - name: 截圖
+      - name: 允許輸入法並實際打字
         run: |
           mkdir -p shots
-          osascript macos/tests/settings.applescript "$PWD/shots" 2>&1
-      - name: 重新啟動輸入法選單後再截一次
-        if: ${{ !cancelled() }}
-        run: |
-          killall "System Settings" TextInputMenuAgent TextInputSwitcher 2>/dev/null || true
-          sleep 3; mkdir -p shots/again
-          osascript macos/tests/settings.applescript "$PWD/shots/again" 2>&1
+          osascript macos/tests/real-app.applescript "$PWD/shots" 2>&1
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: settings
+          name: real-app
           path: shots/
