@@ -1,0 +1,48 @@
+# 手動執行：安裝指定執行產生的 PKG，截下系統設定的「加入輸入方式」清單。
+name: macos-settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: macos 工作流程的執行編號
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  settings:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安裝有蝦米，另裝鼠鬚管作對照
+        run: |
+          gh run download "$RUN_ID" -n installer -D pkg
+          sudo installer -pkg pkg/Ushiamy.pkg -target /
+          brew install --cask squirrel-app || brew install --cask squirrel || true
+          ls -la "/Library/Input Methods" "/Library/Input Methods/Ushiamy.app/Contents/Resources"
+          "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" status
+          spctl -a -vv "/Library/Input Methods/Ushiamy.app" 2>&1 || true
+      - name: 截圖
+        run: |
+          mkdir -p shots
+          osascript macos/tests/settings.applescript "$PWD/shots" 2>&1
+      - name: 重新啟動輸入法選單後再截一次
+        if: ${{ !cancelled() }}
+        run: |
+          killall "System Settings" TextInputMenuAgent TextInputSwitcher 2>/dev/null || true
+          sleep 3; mkdir -p shots/again
+          osascript macos/tests/settings.applescript "$PWD/shots/again" 2>&1
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: settings
+          path: shots/
