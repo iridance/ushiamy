@@ -11,6 +11,8 @@ unsafe extern "C" {
     static kTISPropertyInputSourceID: &'static NSString;
     static kTISPropertyInputSourceIsEnabled: &'static NSString;
     static kTISPropertyInputSourceIsSelectCapable: &'static NSString;
+    static kTISPropertyInputSourceLanguages: &'static NSString;
+    static kTISPropertyInputSourceType: &'static NSString;
     static kTISPropertyLocalizedName: &'static NSString;
     fn TISRegisterInputSource(url: *const NSURL) -> i32;
     fn TISCreateInputSourceList(filter: *const NSDictionary<NSString, AnyObject>, all: u8) -> *mut NSArray;
@@ -43,12 +45,21 @@ fn flag(source: &AnyObject, key: &NSString) -> bool {
     value.is_some_and(|v| v.as_bool())
 }
 
+fn languages(source: &AnyObject) -> String {
+    let list = unsafe {
+        TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages).cast::<NSArray<NSString>>().as_ref()
+    };
+    list.map(|l| l.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(",")).unwrap_or_default()
+}
+
 pub fn describe() -> Vec<String> {
     let one = |s: &Retained<AnyObject>| unsafe {
         format!(
-            "{}「{}」enabled={} selectable={}",
+            "{}「{}」{} languages={} enabled={} selectable={}",
             text(s, kTISPropertyInputSourceID),
             text(s, kTISPropertyLocalizedName),
+            text(s, kTISPropertyInputSourceType),
+            languages(s),
             flag(s, kTISPropertyInputSourceIsEnabled),
             flag(s, kTISPropertyInputSourceIsSelectCapable),
         )

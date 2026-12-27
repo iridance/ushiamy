@@ -30,6 +30,46 @@
 	<string>NSApplication</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
+	<key>ComponentInputModeDict</key>
+	<dict>
+		<key>tsInputModeListKey</key>
+		<dict>
+			<key>io.github.iridance.inputmethod.Ushiamy.Hant</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>io.github.iridance.inputmethod.Ushiamy.Hant</string>
+				<key>TISIntendedLanguage</key>
+				<string>zh-Hant</string>
+				<key>TISIconIsTemplate</key>
+				<true/>
+				<key>tsInputModeAlternateMenuIconFileKey</key>
+				<string>menu.tiff</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hant</string>
+					<string>Han</string>
+				</array>
+				<key>tsInputModeDefaultStateKey</key>
+				<true/>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>menu.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>menu.tiff</string>
+				<key>tsInputModePrimaryInScriptKey</key>
+				<true/>
+				<key>tsInputModeScriptKey</key>
+				<string>smTradChinese</string>
+			</dict>
+		</dict>
+		<key>tsVisibleInputModeOrderedArrayKey</key>
+		<array>
+			<string>io.github.iridance.inputmethod.Ushiamy.Hant</string>
+		</array>
+	</dict>
 	<key>InputMethodConnectionName</key>
 	<string>io.github.iridance.inputmethod.Ushiamy_Connection</string>
 	<key>InputMethodServerControllerClass</key>
@@ -44,7 +84,6 @@
 	<array>
 		<string>Hant</string>
 		<string>Hans</string>
-		<string>Jpan</string>
 	</array>
 	<key>tsInputMethodIconFileKey</key>
 	<string>menu.tiff</string>

@@ -15,7 +15,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
 lipo -create $(printf 'target/%s/release/Ushiamy ' "${targets[@]}") -output "$app/Contents/MacOS/Ushiamy"
 sed "s/VERSION/$version/" macos/bundle/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
-cp assets/Ushiamy.icns LICENSE "$app/Contents/Resources/"
+cp -R assets/Ushiamy.icns LICENSE macos/bundle/*.lproj "$app/Contents/Resources/"
 tiffutil -cathidpicheck assets/menu.png assets/menu@2x.png -out "$app/Contents/Resources/menu.tiff"
 # 沒有開發者憑證，用 ad-hoc 簽章（Apple 晶片必須有簽章才能執行）
 codesign --force --sign - "$app"

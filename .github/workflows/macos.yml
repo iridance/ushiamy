@@ -75,4 +75,4 @@ jobs:
           "$app" status | tee status.txt
           defaults read com.apple.HIToolbox AppleEnabledInputSources || true
           # macOS 要求使用者親自允許才會啟用，這裡只能確認有列出且可選用
-          grep -q 'selectable=true' status.txt
+          grep -q 'Ushiamy.Hant「.*languages=zh-Hant.*selectable=true' status.txt
