@@ -356,17 +356,21 @@ fn windowed(args: &[String]) -> Res<bool> {
     };
     match command {
         "install" => installed(updating, listed, &prepared.report)?,
-        "import" => drop(ui::show(&ui::Page {
-            heading: "匯入完成",
-            text: "重新切換輸入法後生效。",
-            details: &prepared.report,
-            ..Default::default()
-        })?),
-        _ => drop(ui::show(&ui::Page {
-            heading: "已移除",
-            text: "還有程式在使用的檔案，會在下次開機時刪除。",
-            ..Default::default()
-        })?),
+        "import" => {
+            ui::show(&ui::Page {
+                heading: "匯入完成",
+                text: "重新切換輸入法後生效。",
+                details: &prepared.report,
+                ..Default::default()
+            })?;
+        }
+        _ => {
+            ui::show(&ui::Page {
+                heading: "已移除",
+                text: "還有程式在使用的檔案，會在下次開機時刪除。",
+                ..Default::default()
+            })?;
+        }
     }
     Ok(true)
 }

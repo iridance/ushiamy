@@ -1,0 +1,18 @@
+# test.yml 與 release.yml 共用：下載 llvm-mingw、核對 SHA-256，並設定 build.sh 使用的 LLVM_MINGW。
+name: 安裝 llvm-mingw
+description: 交叉編譯 Windows 版需要的連結器與 windres
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: "20261215"
+        SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+      run: |
+        name="llvm-mingw-$VERSION-ucrt-ubuntu-22.04-x86_64"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" \
+          "https://github.com/mstorsjo/llvm-mingw/releases/download/$VERSION/$name.tar.xz"
+        echo "$SHA256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum -c
+        tar -xf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
+        echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"

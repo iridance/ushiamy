@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 建置 dist/UshiamySetup.exe。需要 rustup 的兩個 gnullvm target 與 llvm-mingw（見 README）。
+# 建置 dist/UshiamySetup.exe。需要 rustup 與 llvm-mingw（見 README）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:${LLVM_MINGW:-$HOME/.local/opt/llvm-mingw}/bin:$PATH"
