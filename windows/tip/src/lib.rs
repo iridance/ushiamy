@@ -6,6 +6,7 @@ mod candidate_ui;
 mod keys;
 mod langbar;
 mod menu;
+mod menu_style;
 mod service;
 mod tables;
 mod window;

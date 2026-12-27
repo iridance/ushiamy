@@ -1,10 +1,11 @@
 //! 工作列圖示的右鍵選單。
 
+use crate::menu_style::{Look, Mark, Painter};
 use crate::service::Service;
 use crate::tables;
 use ushiamy_engine::Lang;
 use ushiamy_shared::{NAME, Switch};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -105,61 +106,45 @@ fn items(service: &Service) -> Vec<Item> {
 }
 
 /// 選單項目的編號是 `actions` 的索引 + 1（0 代表使用者取消）。
-fn build(items: Vec<Item>, actions: &mut Vec<Action>) -> Result<HMENU> {
-    unsafe {
-        let menu = CreatePopupMenu()?;
-        for item in items {
-            match item {
-                Item::Command(label, action) => {
-                    actions.push(action);
-                    AppendMenuW(menu, MF_STRING, actions.len(), &HSTRING::from(label))?;
-                }
-                Item::Check(label, on, action) => {
-                    actions.push(action);
-                    let checked = if on { MF_CHECKED } else { MF_UNCHECKED };
-                    AppendMenuW(menu, MF_STRING | checked, actions.len(), &HSTRING::from(label))?;
-                }
-                Item::Radio(label, on, action) => {
-                    actions.push(action);
-                    let id = actions.len();
-                    AppendMenuW(menu, MF_STRING, id, &HSTRING::from(label))?;
-                    if on {
-                        CheckMenuRadioItem(menu, id as u32, id as u32, id as u32, MF_BYCOMMAND.0)?;
-                    }
-                }
-                Item::Disabled(label) => {
-                    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(label))?;
-                }
-                Item::Sub(label, children) => {
-                    let sub = build(children, actions)?;
-                    AppendMenuW(menu, MF_POPUP, sub.0 as usize, &HSTRING::from(label))?;
-                }
-                Item::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, None)?,
+fn build(items: Vec<Item>, actions: &mut Vec<Action>, painter: &mut Painter) -> Result<HMENU> {
+    let menu = unsafe { CreatePopupMenu()? };
+    for item in items {
+        let mut pick = |label, mark, action| {
+            actions.push(action);
+            (actions.len(), Look { label, mark, enabled: true, sub: None })
+        };
+        let (id, look) = match item {
+            Item::Command(label, action) => pick(label, Mark::None, action),
+            Item::Check(label, on, action) => pick(label, if on { Mark::Check } else { Mark::None }, action),
+            Item::Radio(label, on, action) => pick(label, if on { Mark::Radio } else { Mark::None }, action),
+            Item::Disabled(label) => (0, Look { label, ..Look::default() }),
+            Item::Sub(label, children) => {
+                let sub = Some(build(children, actions, painter)?);
+                (0, Look { label, enabled: true, sub, ..Look::default() })
             }
-        }
-        Ok(menu)
+            Item::Separator => (0, Look::default()),
+        };
+        painter.append(menu, id, look)?;
     }
+    painter.paint_edges(menu)?;
+    Ok(menu)
 }
 
 pub fn show(service: &Service, at: &POINT) -> Result<()> {
     let mut actions = vec![];
-    let menu = build(items(service), &mut actions)?;
+    let mut painter = Painter::new(at)?;
+    let menu = build(items(service), &mut actions, &mut painter)?;
     let picked = unsafe {
-        // 點工作列時焦點可能已經離開這個程式，選單仍需要一個本執行緒的擁有者視窗
-        let focus = GetFocus();
-        let own = if focus.is_invalid() { Some(owner()?) } else { None };
-        if let Some(hwnd) = own {
-            // 選單擁有者在前景，點選單外面才會自動關閉
-            let _ = SetForegroundWindow(hwnd);
+        if GetFocus().is_invalid() {
+            // 點工作列時焦點可能已經離開這個程式。擁有者在前景，點選單外面才會自動關閉
+            let _ = SetForegroundWindow(painter.hwnd());
         }
         let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN;
-        let id = TrackPopupMenuEx(menu, flags.0, at.x, at.y, own.unwrap_or(focus), None);
-        if let Some(hwnd) = own {
-            let _ = DestroyWindow(hwnd);
-        }
+        let id = TrackPopupMenuEx(menu, flags.0, at.x, at.y, painter.hwnd(), None);
         let _ = DestroyMenu(menu); // 子選單會一併銷毀
         id.0 as usize
     };
+    drop(painter);
     match picked.checked_sub(1).and_then(|i| actions.get(i)) {
         Some(&Action::Lang(lang)) => service.set_lang(lang),
         Some(&Action::Set(switch, on)) => service.set_switch(switch, on),
@@ -187,14 +172,5 @@ fn run_setup(args: &str) {
         // 市集 App 等受限制的程式不能執行其他程式
         let text = w!("目前的程式不允許開啟設定程式。\n請切換到其他程式（例如檔案總管）再試一次。");
         unsafe { MessageBoxW(None, text, &HSTRING::from(NAME), MB_ICONWARNING | MB_SETFOREGROUND) };
-    }
-}
-
-fn owner() -> Result<HWND> {
-    unsafe {
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None,
-            Some(crate::module().into()), None,
-        )
     }
 }

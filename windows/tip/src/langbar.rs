@@ -127,7 +127,7 @@ fn tray_icon_size() -> i32 {
     (16 * dpi.max(96) as i32 + 48) / 96
 }
 
-fn tray_is_light() -> bool {
+pub fn tray_is_light() -> bool {
     dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("SystemUsesLightTheme"))
         .is_some_and(|v| v != 0)
 }

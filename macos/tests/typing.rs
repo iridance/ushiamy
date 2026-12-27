@@ -180,7 +180,7 @@ mod mac {
         std::fs::create_dir_all(&home).expect("暫存目錄");
         unsafe { std::env::set_var("USHIAMY_HOME", &home) }; // 還沒有其他執行緒
         let cin = home.join("test.cin");
-        std::fs::write(&cin, "%chardef begin\na 對\na 錯\nna 測\nnab 試\nab 測\n%chardef end\n").expect("字根表");
+        std::fs::write(&cin, "%chardef begin\na 對\na 錯\nna 測\nnab 試\nab 測\n, ，\n,, 「\n%chardef end\n").expect("字根表");
         let report = files::import(&cin).expect("匯入");
         println!("{}", report.join("\n"));
 

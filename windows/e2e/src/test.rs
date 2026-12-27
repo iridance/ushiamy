@@ -170,6 +170,21 @@ fn capture(out: &Path) {
     }
 }
 
+/// 只寫進測試用的暫用機碼
+fn system_light_theme(on: u32) {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = Some((&raw const on).cast());
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, w!("SystemUsesLightTheme"), REG_DWORD.0, value, 4).ok().unwrap() };
+}
+
+/// 截圖的平均亮度（0–255）
+fn brightness(path: &Path) -> u64 {
+    let data = std::fs::read(path).unwrap();
+    let pixels = data[54..].chunks_exact(4);
+    let count = pixels.len() as u64;
+    pixels.map(|p| u64::from(p[1])).sum::<u64>() / count // 綠色就足以分辨灰階的明暗
+}
+
 /// 等選單出現、讀出各項文字，再逐一送出按鍵
 fn drive_menu(thread: u32, keys: &[VIRTUAL_KEY], shot: Option<&Path>) -> Vec<String> {
     let pause = || std::thread::sleep(std::time::Duration::from_millis(120));
@@ -417,7 +432,15 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
                 robot.join().unwrap()
             };
             let (down, right, enter) = (VK_DOWN, VK_RIGHT, VK_RETURN);
-            let labels = menu(vec![down, down, down, down, enter], Some(out.join("menu.bmp")));
+            // 選單要跟隨系統深淺色，不受宿主程式影響
+            for (light, name) in [(0, "menu-dark.bmp"), (1, "menu-light.bmp")] {
+                system_light_theme(light);
+                let shot = out.join(name);
+                // 展開第 6 項的子選單再截圖，最後選回原本就是的 Caps Lock
+                menu(vec![down, down, down, down, down, down, right, enter], Some(shot.clone()));
+                h.check("選單深淺色", brightness(&shot) > 128, light == 1);
+            }
+            let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
             h.check("選單有開啟", labels.len(), 16);
             h.types("fqo ", "畑");
