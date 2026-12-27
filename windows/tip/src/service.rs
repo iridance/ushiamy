@@ -352,10 +352,10 @@ impl Service_Impl {
             Some(Command::ToggleHints) => self.hints.set(!self.hints.get()),
             None => {}
         }
-        if let Some(text) = outcome.commit.as_ref().filter(|_| self.is_learning()) {
-            if self.learning.record(text) {
-                self.load_learned();
-            }
+        if let Some(text) = outcome.commit.as_ref().filter(|_| self.is_learning())
+            && self.learning.record(text)
+        {
+            self.load_learned();
         }
         let code = self.session.borrow().display();
         self.sync(context, outcome.commit, code)
