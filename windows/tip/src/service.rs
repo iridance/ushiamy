@@ -5,6 +5,7 @@
 
 use crate::candidate_ui::{CandidateUi, Snapshot};
 use crate::langbar::Button;
+use crate::learning::{Learning, is_private};
 use crate::window::{CandidateWindow, Model, Row, wide};
 use crate::{attribute, guard, keys, tables};
 use ushiamy_engine::{Command, Key, Lang, Outcome, Session, Table};
@@ -45,6 +46,7 @@ pub struct Service {
     lang: Cell<Lang>,
     table: RefCell<Rc<Table>>,
     session: RefCell<Session>,
+    learning: Learning,
     /// 目前組字所在的 context 與 composition
     context: RefCell<Option<ITfContext>>,
     composition: RefCell<Option<ITfComposition>>,
@@ -99,6 +101,7 @@ impl Service {
             lang: Cell::default(),
             table: RefCell::default(),
             session: RefCell::default(),
+            learning: Learning::new(),
             context: RefCell::default(),
             composition: RefCell::default(),
             sinks: RefCell::default(),
@@ -159,6 +162,9 @@ impl Service {
         if switch == Switch::ShowHints {
             self.hints.set(on);
         }
+        if switch == Switch::Learn && !on {
+            self.learning.discard();
+        }
         let _ = ushiamy_shared::write(switch.name(), on.into());
     }
 
@@ -187,6 +193,30 @@ impl Service {
             self.hints.set(new.show_hints);
         }
         self.settings.set(new);
+        if !new.learn {
+            self.learning.discard();
+        }
+        self.load_learned();
+    }
+
+    fn load_learned(&self) {
+        if self.settings.get().suggest {
+            self.session.borrow_mut().learned = self.learning.learned();
+        }
+    }
+
+    /// 開始打一個字時重新確認，使用者可能已經在別的程式關掉。
+    fn check_learning(&self) {
+        let mut s = self.settings.get();
+        if s.learn && !Settings::load().learn {
+            s.learn = false;
+            self.settings.set(s);
+            self.learning.discard();
+        }
+    }
+
+    fn is_learning(&self) -> bool {
+        self.settings.get().learn && self.lang.get() == Lang::Traditional
     }
 
     fn refresh_button(&self) {
@@ -210,8 +240,16 @@ impl Service {
 
     /// 沒吃掉的鍵可能移動游標或改動文字，自動完成不可再拿先前的字當前文。
     fn forget_unless_eaten(&self, eaten: bool, wparam: WPARAM) {
-        if !eaten && ![VK_SHIFT.0, VK_CAPITAL.0].contains(&(wparam.0 as u16)) {
+        let vk = VIRTUAL_KEY(wparam.0 as u16);
+        if eaten || [VK_SHIFT, VK_CAPITAL].contains(&vk) {
+            return;
+        }
+        if vk == VK_BACK && !keys::has_modifier() {
+            self.session.borrow_mut().backspace();
+            self.learning.backspace();
+        } else {
             self.session.borrow_mut().forget();
+            self.learning.cut();
         }
     }
 
@@ -309,6 +347,11 @@ impl Service_Impl {
             Some(Command::ToggleHints) => self.hints.set(!self.hints.get()),
             None => {}
         }
+        if let Some(text) = outcome.commit.as_ref().filter(|_| self.is_learning()) {
+            if self.learning.record(text) {
+                self.load_learned();
+            }
+        }
         let code = self.session.borrow().display();
         self.sync(context, outcome.commit, code)
     }
@@ -378,6 +421,12 @@ impl Service_Impl {
             Some(c) => c,
             None => {
                 let c = self.start(context, ec)?;
+                self.check_learning();
+                if self.is_learning()
+                    && let Ok(range) = unsafe { c.GetRange() }
+                {
+                    self.learning.set_private(is_private(context, ec, &range));
+                }
                 self.composition.replace(Some(c.clone()));
                 self.context.replace(Some(context.clone()));
                 self.watch_layout(context);
@@ -524,6 +573,7 @@ impl Service_Impl {
         let settings = Settings::load();
         self.settings.set(settings);
         self.hints.set(settings.show_hints);
+        self.load_learned();
         self.table.replace(tables::load(self.lang.get()));
         unsafe {
             let me: ITfKeyEventSink = self.to_interface();
@@ -552,6 +602,8 @@ impl Service_Impl {
 
     fn deactivate(&self) {
         self.cancel();
+        self.check_learning();
+        self.learning.save();
         let window = self.window.take();
         drop(window);
         let sinks = self.sinks.take();
@@ -722,6 +774,7 @@ impl ITfThreadMgrEventSink_Impl for Service_Impl {
         guard(|| {
             self.reload_settings();
             self.session.borrow_mut().forget();
+            self.learning.focus_changed();
             let context = self.context.borrow().clone();
             if let Some(ctx) = context {
                 let document = unsafe { ctx.GetDocumentMgr().ok() };

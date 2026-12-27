@@ -33,6 +33,8 @@ pub struct Settings {
     pub show_phonetics: bool,
     /// 自動完成：顯示建議的詞，按 Tab 採用
     pub suggest: bool,
+    /// 背景學習：累計送出的漢字詞，給自動完成使用
+    pub learn: bool,
     /// 候選字大小（DIP）
     pub font_size: u32,
 }
@@ -46,6 +48,7 @@ impl Default for Settings {
             show_hints: true,
             show_phonetics: false,
             suggest: false,
+            learn: false,
             font_size: 18,
         }
     }
@@ -60,16 +63,18 @@ pub enum Switch {
     ShowHints,
     ShowPhonetics,
     Suggest,
+    Learn,
 }
 
 impl Switch {
-    pub const ALL: [Switch; 6] = [
+    pub const ALL: [Switch; 7] = [
         Switch::CapsToggle,
         Switch::DefaultChinese,
         Switch::ShiftLowercase,
         Switch::ShowHints,
         Switch::ShowPhonetics,
         Switch::Suggest,
+        Switch::Learn,
     ];
 
     pub fn name(self) -> &'static str {
@@ -80,6 +85,7 @@ impl Switch {
             Switch::ShowHints => "ShowHints",
             Switch::ShowPhonetics => "ShowPhonetics",
             Switch::Suggest => "Suggest",
+            Switch::Learn => "Learn",
         }
     }
 
@@ -91,6 +97,7 @@ impl Switch {
             Switch::ShowHints => "提示簡碼",
             Switch::ShowPhonetics => "提示注音",
             Switch::Suggest => "自動完成（按 Tab 採用，試驗中，只有 Windows 版的繁體模式）",
+            Switch::Learn => "自動完成從打字內容學習（試驗中，只存在這台電腦）",
         }
     }
 }
@@ -107,6 +114,7 @@ impl Settings {
             show_hints: flag(Switch::ShowHints, d.show_hints),
             show_phonetics: flag(Switch::ShowPhonetics, d.show_phonetics),
             suggest: flag(Switch::Suggest, d.suggest),
+            learn: flag(Switch::Learn, d.learn),
             font_size: read("FontSize").unwrap_or(d.font_size).clamp(12, 48),
         }
     }
@@ -119,6 +127,7 @@ impl Settings {
             Switch::ShowHints => self.show_hints = on,
             Switch::ShowPhonetics => self.show_phonetics = on,
             Switch::Suggest => self.suggest = on,
+            Switch::Learn => self.learn = on,
         }
     }
 
@@ -130,6 +139,7 @@ impl Settings {
             Switch::ShowHints => self.show_hints,
             Switch::ShowPhonetics => self.show_phonetics,
             Switch::Suggest => self.suggest,
+            Switch::Learn => self.learn,
         }
     }
 }

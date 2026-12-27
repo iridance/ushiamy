@@ -2,7 +2,7 @@
 //!
 //! 詞庫是小麥注音的詞頻檔，由 build.rs 轉成定長紀錄內嵌，直接查詢、不佔額外記憶體。
 
-use crate::Table;
+use crate::{Table, learn::Learned};
 use std::collections::{HashMap, HashSet};
 
 /// 每筆：6 個 u16（不足補 0）+ u32 次數，依字排序
@@ -56,7 +56,7 @@ fn total() -> f64 {
 }
 
 /// `recent` 是剛送出的字，`code` 是下一個字已打的字根。回傳從下一個字開始的建議。
-pub fn complete(table: &Table, recent: &str, code: &str) -> Option<String> {
+pub fn complete(table: &Table, learned: &Learned, recent: &str, code: &str) -> Option<String> {
     if recent.is_empty() {
         return None;
     }
@@ -67,6 +67,10 @@ pub fn complete(table: &Table, recent: &str, code: &str) -> Option<String> {
         .collect();
     if next.is_empty() {
         return None;
+    }
+    // 使用者自己的用詞優先
+    if let Some(text) = learned.complete(recent, &next).filter(|text| worth(table, text, code)) {
+        return Some(text);
     }
     let starts: f64 = next.iter().map(|&c| f64::from(char_counts(c).0)).sum();
     let chance = starts / total();
@@ -104,6 +108,17 @@ fn best(before: &[u16], next: &HashSet<u16>, chance: f64) -> Option<String> {
     let confidence = f64::from(n) / (f64::from(sum) + f64::from(alone) * chance);
     (n >= MIN_COUNT && confidence >= CONFIDENCE)
         .then(|| String::from_utf16_lossy(&key[k..]).trim_end_matches('\0').to_string())
+}
+
+/// 內建詞庫裡有沒有這個詞
+pub fn is_word(text: &str) -> bool {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut key = [0; LEN];
+    let Some(slot) = key.get_mut(..units.len()) else { return false };
+    slot.copy_from_slice(&units);
+    let count = WORDS.len() / WORD;
+    let i = search(count, |i| word(i).0 < key);
+    i < count && word(i).0 == key
 }
 
 /// 只剩一個字、又快打完時，按 Tab 並不省事。

@@ -1,7 +1,9 @@
 //! 按鍵狀態機：吃按鍵，吐出要送出的文字與目前組字狀態。
 
 use crate::table::{Table, is_primary_root, is_root};
+use crate::learn::{Learned, is_han};
 use crate::{Lang, MAX_CODE, PAGE, phonetics, suggest};
+use std::rc::Rc;
 
 /// 加Ｖ輔助選字：分別代表第 1-8 選字。
 const SUFFIX: &str = "vrsfwlcb";
@@ -85,13 +87,11 @@ pub struct Session {
     pub full_width: bool,
     /// 是否啟用自動完成
     pub suggest: bool,
+    /// 自動完成優先參考的個人用詞
+    pub learned: Rc<Learned>,
     /// 剛送出的連續漢字，只留最後幾個，給自動完成當前文
     recent: String,
     suggestion: Option<String>,
-}
-
-fn is_han(c: char) -> bool {
-    matches!(c, '\u{3400}'..='\u{9fff}')
 }
 
 fn command_for(code: &str) -> Option<Command> {
@@ -161,6 +161,11 @@ impl Session {
     /// 游標可能已經移動，或打了輸入法看不到的字：不再拿先前的字當前文。
     pub fn forget(&mut self) {
         self.recent.clear();
+    }
+
+    /// 應用程式會刪掉前一個字
+    pub fn backspace(&mut self) {
+        self.recent.pop();
     }
 
     /// 送出文字並記為前文；遇到漢字以外的字就從頭算。
@@ -267,6 +272,10 @@ impl Session {
                     Some(c) => self.commit(c.to_string()),
                     None => Outcome::pass(),
                 },
+                Key::Backspace => {
+                    self.backspace();
+                    Outcome::pass()
+                }
                 _ => {
                     self.forget();
                     Outcome::pass()
@@ -482,7 +491,7 @@ impl Session {
                 .collect()
         };
         self.suggestion = (self.suggest && self.mode == Mode::Normal && !code.is_empty())
-            .then(|| suggest::complete(table, &self.recent, &code))
+            .then(|| suggest::complete(table, &self.learned, &self.recent, &code))
             .flatten();
         self.code = code;
     }

@@ -93,7 +93,21 @@ fn items(service: &Service) -> Vec<Item> {
                 },
             ],
         ),
-        toggle("自動完成（試驗）\tTab", Switch::Suggest, s.suggest),
+        Item::Sub("自動完成（試驗）", {
+            let mut sub = vec![
+                toggle("顯示建議\tTab", Switch::Suggest, s.suggest),
+                toggle("從打字內容學習", Switch::Learn, s.learn),
+            ];
+            if tables::setup().is_some() {
+                sub.extend([
+                    Item::Separator,
+                    Item::Command("檢視學到的詞…", Action::Setup("learned")),
+                    Item::Command("編輯排除的詞…", Action::Setup("exclude")),
+                    Item::Command("全部清除…", Action::Setup("forget")),
+                ]);
+            }
+            sub
+        }),
     ]);
     if tables::setup().is_some() {
         out.extend([

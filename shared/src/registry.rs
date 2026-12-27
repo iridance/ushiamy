@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::*;
@@ -27,10 +27,15 @@ fn data_dir() -> Option<PathBuf> {
     Some(PathBuf::from(base).join(".ushiamy"))
 }
 
+/// 背景學習的資料夾
+pub fn learn_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("learn"))
+}
+
 type Values = BTreeMap<String, u32>;
 
 /// 檔案還不存在時回傳 `Ok(None)`。
-fn read_file() -> io::Result<Option<Values>> {
+fn read_file() -> std::io::Result<Option<Values>> {
     let path = data_dir().ok_or(ErrorKind::NotFound)?.join("settings.txt");
     let text = match fs::read_to_string(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -43,20 +48,30 @@ fn read_file() -> io::Result<Option<Values>> {
     Ok(Some(text.lines().filter_map(pair).collect()))
 }
 
+/// 會記錄輸入內容，所以只認大家共用的檔案，不看可能只屬於某個程式的登錄檔
+fn is_shared_only(name: &str) -> bool {
+    name == crate::Switch::Learn.name()
+}
+
 pub(crate) fn reader() -> impl Fn(&str) -> Option<u32> {
     let file = read_file().ok().flatten();
     move |name| match &file {
         Some(values) => values.get(name).copied(),
+        None if is_shared_only(name) => None,
         None => read(name),
     }
 }
 
 pub fn write(name: &str, value: u32) -> Result<()> {
+    let file = write_file(name, value).map_err(Error::from);
+    if is_shared_only(name) {
+        return file;
+    }
     let registry = write_registry(name, value);
-    write_file(name, value).map_err(Error::from).or(registry)
+    file.or(registry)
 }
 
-fn write_file(name: &str, value: u32) -> io::Result<()> {
+fn write_file(name: &str, value: u32) -> std::io::Result<()> {
     let dir = data_dir().ok_or(ErrorKind::NotFound)?;
     let mut values = match read_file()? {
         Some(values) => values,
@@ -65,6 +80,7 @@ fn write_file(name: &str, value: u32) -> io::Result<()> {
             .iter()
             .map(|s| s.name())
             .chain(["FontSize"])
+            .filter(|name| !is_shared_only(name))
             .filter_map(|name| Some((name.to_string(), read(name)?)))
             .collect(),
     };

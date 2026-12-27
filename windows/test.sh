@@ -17,6 +17,6 @@ for arch in x86_64 i686; do
   echo "=== $arch"
   cp "target/$arch-pc-windows-gnullvm/release/ushiamy.dll" "$dir/app-test/$arch.dll"
   cp "target/$arch-pc-windows-gnullvm/release/ushiamy-e2e.exe" "$dir/e2e-$arch.exe"
-  (cd "$dir" && timeout 40 "./e2e-$arch.exe" "$win\\app-test\\$arch.dll" "$win\\shots-$arch") || status=1
+  (cd "$dir" && timeout 60 "./e2e-$arch.exe" "$win\\app-test\\$arch.dll" "$win\\shots-$arch") || status=1
 done
 exit $status

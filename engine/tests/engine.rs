@@ -327,7 +327,8 @@ fn 自動完成的前文會中斷() {
     };
     assert_eq!(after(|_, _| {}).as_deref(), Some("菜"));
     assert_eq!(after(|s, _| s.forget()), None);
-    assert_eq!(after(|s, t| drop(s.press(t, Key::Backspace))), None, "退格交給應用程式");
+    assert_eq!(after(|s, t| drop(s.press(t, Key::Backspace))), None, "退格刪掉「麗」");
+    assert_eq!(after(|s, t| drop(type_keys(s, t, "ta \x08"))).as_deref(), Some("菜"), "刪掉多打的字");
     assert_eq!(after(|s, t| drop(type_keys(s, t, ", "))), None, "標點隔開");
     assert_eq!(after(|s, t| drop(type_keys(s, t, "ok\n"))), None, "英文隔開");
 }

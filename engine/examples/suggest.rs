@@ -1,10 +1,15 @@
 //! 開發用：用真正的按鍵狀態機估算自動完成省多少按鍵。
-//! 用法：suggest <trad.ushiamy> <文章.txt>…（假設每次猜對都按 Tab，所以是上限）
+//! 用法：suggest [--learn] <trad.ushiamy> <文章.txt>…
+//! （--learn：依序學習每一篇，用來猜後面的；假設每次猜對都按 Tab，所以是上限）
 use std::time::{Duration, Instant};
+use std::rc::Rc;
+use ushiamy_engine::learn::{Book, Learned, Learner};
 use ushiamy_engine::{Key, PAGE, Session, Table};
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let learn = args.iter().position(|a| a == "--learn").map(|i| args.remove(i)).is_some();
+    let (mut book, mut learner, mut learned) = (Book::default(), Learner::default(), Rc::new(Learned::default()));
     let table = Table::from_bytes(&std::fs::read(&args[1]).unwrap()).unwrap();
     let (mut chars, mut plain, mut used, mut shown, mut hit, mut odd) = (0, 0, 0, 0, 0, 0);
     let (mut presses, mut time, mut worst) = (0, Duration::ZERO, Duration::ZERO);
@@ -13,6 +18,7 @@ fn main() {
         for run in text.split(|c| !matches!(c, '\u{3400}'..='\u{9fff}')).filter(|r| !r.is_empty()) {
             let mut s = Session::default();
             s.suggest = true;
+            s.learned = learned.clone();
             let mut rest = run;
             chars += run.chars().count();
             plain += run.chars().map(|c| table.shortest_code(&c.to_string()).map_or(6, |k| k.len() + 1)).sum::<usize>();
@@ -55,6 +61,15 @@ fn main() {
                 })..];
             }
         }
+        if learn {
+            learner.push(&text);
+            book.merge(&mut learner, 20_000);
+            learned = Rc::new(book.learned(""));
+        }
+    }
+    if learn {
+        let words: Vec<String> = learned.words().iter().take(40).map(|(w, n)| format!("{w}{n}")).collect();
+        println!("學到 {} 個詞：{}", learned.words().len(), words.join(" "));
     }
     println!(
         "{chars} 字，每百字出現 {:.1} 次，命中 {:.0}%，省 {:.1}% 按鍵；每鍵平均 {:?}、最久 {worst:?}；{odd} 字未照預期送出",

@@ -1,6 +1,7 @@
 //! 無蝦米查碼引擎。不依賴 Windows，可在任何平台測試。
 
 pub mod import;
+pub mod learn;
 pub mod phonetics;
 pub mod session;
 pub mod source;
