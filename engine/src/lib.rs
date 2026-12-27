@@ -3,6 +3,7 @@
 pub mod import;
 pub mod phonetics;
 pub mod session;
+pub mod source;
 pub mod table;
 
 pub use phonetics::Phonetics;

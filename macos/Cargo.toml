@@ -1,0 +1,25 @@
+[package]
+name = "ushiamy-mac"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "ushiamy_mac"
+
+[[bin]]
+name = "Ushiamy"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ushiamy-engine.workspace = true
+ushiamy-shared.workspace = true
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-input-method-kit = "0.3.2"
+
+# AppKit 只能在主執行緒使用，所以不用內建的測試框架
+[[test]]
+name = "typing"
+harness = false

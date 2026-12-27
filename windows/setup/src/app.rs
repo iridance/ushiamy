@@ -1,5 +1,5 @@
 use crate::{legacy, pick, register, running};
-use ushiamy_engine::{Builder, Lang, PHONETICS_FILE, import};
+use ushiamy_engine::source::{self, Compiled};
 use ushiamy_shared::{NAME, Settings, Switch};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -139,7 +139,7 @@ fn admin(args: &[String]) -> Res {
                 if command == "install" {
                     install(&tables)?;
                 } else {
-                    write_tables(&tables)?;
+                    tables.write(&tables_dir()?)?;
                 }
             }
         }
@@ -242,9 +242,6 @@ fn root() -> Res<PathBuf> {
     Ok(program_files()?.join("Ushiamy"))
 }
 
-/// (檔名, 內容)
-type Tables = Vec<(&'static str, Vec<u8>)>;
-
 const SOURCES: [&str; 3] = ["--from", "--tab", "--cin"];
 
 fn user_dict(args: &[String]) -> Res<PathBuf> {
@@ -272,7 +269,7 @@ fn choose_source(args: &[String], dict: &Path) -> Res<Vec<String>> {
     println!("請在視窗中選擇字根表檔案（liu-uni.tab 或 .cin）…");
     loop {
         let file = pick::table_file().ok_or("沒有選擇字根表，已取消")?;
-        let is_cin = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("cin"));
+        let is_cin = source::is_cin(&file);
         let mut chosen = args.to_vec();
         chosen.push(if is_cin { "--cin" } else { "--tab" }.into());
         chosen.push(file.to_string_lossy().into_owned());
@@ -284,98 +281,33 @@ fn choose_source(args: &[String], dict: &Path) -> Res<Vec<String>> {
     }
 }
 
-fn read_text(path: &Path) -> Res<String> {
-    let data = fs::read(path).map_err(|e| format!("讀不到 {}：{e}", path.display()))?;
-    let utf16 = |f: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = data[2..].chunks_exact(2).map(|b| f([b[0], b[1]])).collect();
-        String::from_utf16(&units).ok()
-    };
-    match data.get(..2) {
-        Some([0xff, 0xfe]) => utf16(u16::from_le_bytes),
-        Some([0xfe, 0xff]) => utf16(u16::from_be_bytes),
-        _ => String::from_utf8(data).ok(),
-    }
-    .ok_or_else(|| "文字編碼不是 UTF-8 或 UTF-16，請先轉存成 UTF-8".into())
-}
-
-fn build_tables(args: &[String], dict: &Path) -> Res<Tables> {
-    let user = fs::read_to_string(dict).unwrap_or_default();
-    let mut out = vec![];
-    let mut finish = |lang: Lang, mut b: Builder| {
-        let (n, bad) = import::read_user(&user, &mut b);
-        println!("{}：{} 筆（含自訂詞 {n} 筆）", lang.label(), b.len());
-        if !bad.is_empty() && lang == Lang::Traditional {
-            println!("  user.txt 這些行無法使用，已略過：{bad:?}");
-        }
-        out.push((lang.file_name(), b.build()));
-    };
-    if let Some(cin) = option(args, "--cin") {
-        let mut b = Builder::default();
-        if import::read_cin(&read_text(&cin)?, &mut b) == 0 {
-            return Err("這個 .cin 裡沒有可用的字碼".into());
-        }
-        finish(Lang::Traditional, b);
-        add_phonetics(&mut out, &[official_table()?]);
-        return Ok(out);
-    }
-    let main = match (option(args, "--tab"), option(args, "--from")) {
-        (Some(file), _) => file,
-        (None, Some(dir)) => dir.join("liu-uni.tab"),
-        (None, None) => official_table()?,
-    };
-    let sibling = |name: &str| main.with_file_name(name);
-    for (lang, path) in [
-        (Lang::Traditional, main.clone()),
-        (Lang::Simplified, sibling("liu-uni2.tab")),
-        (Lang::TradToSimp, sibling("liu-uni3.tab")),
-        (Lang::Japanese, sibling("liu-uni4.tab")),
-    ] {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let data = match fs::read(&path) {
-            Ok(d) => d,
-            Err(_) if lang != Lang::Traditional => {
-                println!("{}：沒有 {name}，略過", lang.label());
-                continue;
-            }
-            Err(e) => return Err(format!("讀不到 {}：{e}", path.display()).into()),
+fn build_tables(args: &[String], dict: &Path) -> Res<Compiled> {
+    let user = source::read_user_file(dict);
+    let official = official_table()?;
+    let compiled = if let Some(cin) = option(args, "--cin") {
+        source::compile_cin(&cin, &user, &[official])?
+    } else {
+        let main = match (option(args, "--tab"), option(args, "--from")) {
+            (Some(file), _) => file,
+            (None, Some(dir)) => dir.join("liu-uni.tab"),
+            (None, None) => official.clone(),
         };
-        let mut b = Builder::default();
-        import::read_tab(&data, &mut b).map_err(|e| format!("{name}：{e}"))?;
-        finish(lang, b);
+        source::compile_tab(&main, &user, &[main.clone(), official])?
+    };
+    for line in &compiled.report {
+        println!("{line}");
     }
-    add_phonetics(&mut out, &[main, official_table()?]);
-    Ok(out)
+    Ok(compiled)
 }
 
-/// 從字根表旁邊（或官方版目錄）的 `liuphon.tab` 取得讀音。沒有也能打字，所以不算錯誤。
-fn add_phonetics(out: &mut Tables, beside: &[PathBuf]) {
-    let found = beside.iter().find_map(|p| fs::read(p.with_file_name("liuphon.tab")).ok());
-    match found.map(|data| import::read_phonetics(&data)) {
-        Some(Ok(text)) => {
-            println!("讀音：{} 組", text.lines().count());
-            out.push((PHONETICS_FILE, text.into_bytes()));
-        }
-        Some(Err(e)) => println!("讀音：liuphon.tab {e}，同音字與注音功能不會啟用"),
-        None => println!("讀音：沒有 liuphon.tab，同音字與注音功能不會啟用"),
-    }
-}
-
-fn write_tables(tables: &Tables) -> Res {
-    let dir = root()?.join("tables");
-    fs::create_dir_all(&dir)?;
-    for (name, data) in tables {
-        // 先寫暫存檔再改名，正在載入的程式不會讀到一半
-        let tmp = dir.join(format!("{name}.tmp"));
-        fs::write(&tmp, data)?;
-        fs::rename(&tmp, dir.join(name))?;
-    }
-    Ok(())
+fn tables_dir() -> Res<PathBuf> {
+    Ok(root()?.join("tables"))
 }
 
 /// 每次安裝都放進新的 app-* 目錄：舊 DLL 還被其他程式載入時也能更新。
-fn install(tables: &Tables) -> Res {
+fn install(tables: &Compiled) -> Res {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    write_tables(tables)?;
+    tables.write(&tables_dir()?)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
     let app = root()?.join(format!("app-{stamp}"));
     fs::create_dir_all(&app)?;

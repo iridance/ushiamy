@@ -1,4 +1,4 @@
-include!("../assets/build_resource.rs");
+include!("../build_resource.rs");
 
 /// 安裝程式是單一 exe，兩種架構的 DLL 都內嵌在裡面（由 build.sh 先編好）。
 fn main() {
@@ -9,7 +9,7 @@ fn main() {
     ] {
         let dll = std::env::current_dir()
             .unwrap()
-            .join(format!("../target/{target}/release/ushiamy.dll"));
+            .join(format!("../../target/{target}/release/ushiamy.dll"));
         println!("cargo:rerun-if-changed={}", dll.display());
         println!("cargo:rustc-env={var}={}", dll.display());
     }

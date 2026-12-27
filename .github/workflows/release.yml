@@ -44,7 +44,7 @@ jobs:
           echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
 
       - run: cargo test --locked
-      - run: ./build.sh
+      - run: ./windows/build.sh
       - name: 計算 SHA-256
         run: cd dist && sha256sum UshiamySetup.exe | tee UshiamySetup.exe.sha256
 

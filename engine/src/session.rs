@@ -125,6 +125,23 @@ impl Session {
         self.listing
     }
 
+    /// 候選字旁要顯示的字碼與注音。
+    pub fn hint(&self, table: &Table, c: &Candidate, codes: bool, phonetics: bool) -> String {
+        let code = match &c.code {
+            Some(code) => Some(code.clone()),
+            None if self.listing => table.shortest_code(&c.text),
+            None if codes => table.shortest_code(&c.text).filter(|s| s.len() < self.code.len()),
+            None => None,
+        };
+        let mut parts: Vec<String> = code.map(|s| s.to_uppercase()).into_iter().collect();
+        let mut chars = c.text.chars();
+        if let (true, Some(one), None) = (phonetics, chars.next(), chars.next()) {
+            // 破音字太多時只列前三個，候選窗才不會太寬
+            parts.extend(table.phonetics.readings(one).into_iter().take(3));
+        }
+        parts.join("  ")
+    }
+
     pub fn candidates(&self) -> &[Candidate] {
         &self.candidates
     }

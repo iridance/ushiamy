@@ -1,6 +1,6 @@
 # 有蝦米（ushiamy）
 
-以 Rust 重寫的 Windows 11 無蝦米輸入法，使用 TSF（Text Services Framework）。
+以 Rust 重寫的無蝦米輸入法：Windows 11 使用 TSF（Text Services Framework），macOS 版使用 InputMethodKit，正在測試中。
 非官方專案，與行易有限公司無關。**不含字根表**：安裝時會讀取你電腦上已安裝的官方嘸蝦米；沒有安裝時，會請你自己指定字根表檔案。
 
 ## 安裝
@@ -12,6 +12,17 @@
 - `.cin` 字根表（UTF-8 或 UTF-16，只有繁體模式）
 
 想改用其他字根表時，執行 `UshiamySetup.exe import --pick`。其他指令見 `UshiamySetup.exe help`。
+
+### macOS（測試中）
+
+需要 macOS 12 以上。安裝檔由 `macos/build.sh` 產生，還沒有放上 Releases。
+
+1. 打開 `Ushiamy.pkg`。安裝檔沒有 Apple 簽章，被擋下時到「系統設定 → 隱私權與安全性」按「強制打開」。
+2. 從選單列的輸入法選單切換到「有蝦米」；沒有出現時，到「系統設定 → 鍵盤 → 輸入方式」加入，或登出再登入。
+3. 第一次使用時會請你選擇 `liu-uni.tab` 或 `.cin` 檔。
+
+用 Caps Lock 切換中／英時，請先關閉「系統設定 → 鍵盤 → 輸入方式」裡的「使用大寫鎖定鍵切換 ABC 輸入方式」，否則按鍵會先被系統拿走。
+設定都在輸入法選單裡；自訂詞從選單的「編輯自訂詞」修改，再選「重新匯入」。
 
 ## 練習打字
 
@@ -64,8 +75,14 @@
     rustup target add x86_64-pc-windows-gnullvm i686-pc-windows-gnullvm
     # llvm-mingw（ucrt）解壓到 ~/.local/opt/llvm-mingw，或設定 LLVM_MINGW
     cargo test          # 引擎測試，任何平台都能跑
-    ./build.sh          # 產生 dist/UshiamySetup.exe
-    ./test-windows.sh   # 從 WSL 在 Windows 上做端對端測試
+    ./windows/build.sh  # 產生 dist/UshiamySetup.exe
+    ./windows/test.sh   # 從 WSL 在 Windows 上做端對端測試
+
+macOS 版要在 Mac 上建置：
+
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo test -p ushiamy-mac   # 送入按鍵事件，檢查打出的字
+    ./macos/build.sh            # 產生 dist/Ushiamy.pkg
 
 發布新版：改 `Cargo.toml` 的 `version`，commit 後推送同版本的標籤，GitHub Actions 會測試、建置、試裝並發布安裝檔：
 
@@ -73,11 +90,13 @@
 
 | 目錄 | 內容 |
 | --- | --- |
-| `engine` | 查碼、按鍵狀態機、字根表匯入；不依賴作業系統 |
-| `tip` | TSF 文字服務 DLL、候選窗、工作列圖示 |
-| `setup` | 安裝、移除、匯入、設定 |
-| `shared` | 識別碼與設定 |
-| `e2e` | 端對端測試 |
+| `engine` | 各平台共用：查碼、按鍵狀態機、字根表匯入 |
+| `shared` | 各平台共用：使用者設定 |
+| `windows/tip` | TSF 文字服務 DLL、候選窗、工作列圖示 |
+| `windows/setup` | 安裝、移除、匯入、設定 |
+| `windows/e2e` | 端對端測試 |
+| `macos` | InputMethodKit 輸入法、候選窗、選單、安裝檔與測試 |
+| `assets` | 圖示 |
 | `learning` | 打字練習站（純靜態網頁，不需建置） |
 
 練習站在本機預覽與測試：

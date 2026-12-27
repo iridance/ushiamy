@@ -1,21 +1,23 @@
-//! DLL 與安裝工具共用的識別碼與使用者設定。
-#![cfg(windows)]
+//! 各平台共用的使用者設定；儲存位置依平台而定。
+#![cfg(any(windows, target_os = "macos"))]
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::*;
-use windows_core::{GUID, HSTRING, PCWSTR, Result, w};
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(windows)]
+mod registry;
+
+#[cfg(target_os = "macos")]
+use mac::read;
+#[cfg(target_os = "macos")]
+pub use mac::write;
+#[cfg(windows)]
+use registry::read;
+#[cfg(windows)]
+pub use registry::*;
 
 pub const NAME: &str = "有蝦米";
-pub const CLSID_SERVICE: GUID = GUID::from_u128(0x6c1e6a52_3f0b_4c3e_9d5b_7a52e1c84f10);
-pub const GUID_PROFILE: GUID = GUID::from_u128(0x0d9b3c77_52a4_4b1f_8a36_b0f4c92e6d21);
-pub const GUID_DISPLAY_ATTRIBUTE: GUID = GUID::from_u128(0x8f4b21d6_91ce_4e07_b8d3_25c60af7e932);
-pub const GUID_CANDIDATE_UI: GUID = GUID::from_u128(0xe27a40b9_0c65_4d92_a1f8_63d95b1c7e43);
-/// zh-TW
-pub const LANGID: u16 = 0x0404;
 
-pub const KEY: PCWSTR = w!("Software\\Ushiamy");
-
-/// 存在 HKCU\Software\Ushiamy，全部是 DWORD。
+/// Windows 存在 HKCU\Software\Ushiamy（DWORD），macOS 存在 UserDefaults。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// 中英切換熱鍵二選一：true 為 Caps Lock（不再鎖定大寫，Shift+Caps Lock 仍可鎖定），
@@ -118,36 +120,5 @@ impl Settings {
             Switch::ShowHints => self.show_hints,
             Switch::ShowPhonetics => self.show_phonetics,
         }
-    }
-}
-
-fn read(name: &str) -> Option<u32> {
-    let (mut value, mut size) = (0u32, 4u32);
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            KEY,
-            &HSTRING::from(name),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut value).cast()),
-            Some(&mut size),
-        )
-    };
-    (status == ERROR_SUCCESS).then_some(value)
-}
-
-/// 市集 App（AppContainer）內沒有寫入權限，會回傳錯誤。
-pub fn write(name: &str, value: u32) -> Result<()> {
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            KEY,
-            &HSTRING::from(name),
-            REG_DWORD.0,
-            Some((&raw const value).cast()),
-            4,
-        )
-        .ok()
     }
 }

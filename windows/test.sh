@@ -2,7 +2,7 @@
 # 從 WSL 在 Windows 上跑端對端測試（32 與 64 位元）。不登錄、不需管理員。
 # 截圖留在 %TEMP%\ushiamy-e2e\shots*。字根表取自已安裝的官方嘸蝦米。
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:${LLVM_MINGW:-$HOME/.local/opt/llvm-mingw}/bin:$PATH"
 win=$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')\\ushiamy-e2e
 dir=$(wslpath "$win"); mkdir -p "$dir"/{tables,app-test,shots-x86_64,shots-i686}

@@ -1,6 +1,6 @@
 //! 字根表載入。每種模式第一次用到時才讀檔，每個執行緒各一份。
 
-use ushiamy_engine::{Lang, PHONETICS_FILE, Phonetics, Table};
+use ushiamy_engine::{Lang, PHONETICS_FILE, Table};
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
@@ -21,15 +21,6 @@ pub fn has_phonetics() -> bool {
     directory().is_some_and(|d| d.join(PHONETICS_FILE).exists())
 }
 
-/// 沒有或損毀時回傳空表：引擎不會吃任何鍵，使用者仍能打英文。
 pub fn load(lang: Lang) -> Rc<Table> {
-    let Some(dir) = directory() else { return Rc::default() };
-    let mut table = std::fs::read(dir.join(lang.file_name()))
-        .ok()
-        .and_then(|data| Table::from_bytes(&data).ok())
-        .unwrap_or_default();
-    if let Ok(text) = std::fs::read_to_string(dir.join(PHONETICS_FILE)) {
-        table.phonetics = Phonetics::from_text(&text);
-    }
-    Rc::new(table)
+    Rc::new(directory().map(|dir| Table::load(&dir, lang)).unwrap_or_default())
 }

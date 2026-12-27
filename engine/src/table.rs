@@ -6,8 +6,9 @@
 //! key 每個字根佔 6 bit、靠左對齊，所以同一前綴的所有字碼必定相鄰。
 //! value 是 Unicode 碼位；最高位為 1 時是字串池位移（詞組），池內為 u16 長度 + UTF-8。
 
-use crate::{MAX_CODE, Phonetics};
+use crate::{Lang, MAX_CODE, PHONETICS_FILE, Phonetics};
 use std::collections::HashSet;
+use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"USHIAMY1";
 const HEADER: usize = 16;
@@ -60,6 +61,18 @@ pub struct Table {
 }
 
 impl Table {
+    /// 從匯入後的目錄載入。沒有或損毀時回傳空表：引擎不會吃任何鍵，使用者仍能打英文。
+    pub fn load(dir: &Path, lang: Lang) -> Table {
+        let mut table = std::fs::read(dir.join(lang.file_name()))
+            .ok()
+            .and_then(|data| Table::from_bytes(&data).ok())
+            .unwrap_or_default();
+        if let Ok(text) = std::fs::read_to_string(dir.join(PHONETICS_FILE)) {
+            table.phonetics = Phonetics::from_text(&text);
+        }
+        table
+    }
+
     /// 把這張表打得出來的字排到前面（例如打繁出簡時簡體字優先），其餘順序不變。
     pub fn typeable_first(&self, chars: Vec<char>) -> Vec<char> {
         let known: HashSet<u32> = self.entries.iter().map(|e| e.1).collect();

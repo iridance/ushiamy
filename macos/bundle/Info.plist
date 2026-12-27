@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.iridance.inputmethod.Ushiamy</string>
+	<key>CFBundleName</key>
+	<string>有蝦米</string>
+	<key>CFBundleDisplayName</key>
+	<string>有蝦米</string>
+	<key>CFBundleExecutable</key>
+	<string>Ushiamy</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hant</string>
+	<key>CFBundleShortVersionString</key>
+	<string>VERSION</string>
+	<key>CFBundleVersion</key>
+	<string>VERSION</string>
+	<key>CFBundleIconFile</key>
+	<string>Ushiamy</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>InputMethodConnectionName</key>
+	<string>io.github.iridance.inputmethod.Ushiamy_Connection</string>
+	<key>InputMethodServerControllerClass</key>
+	<string>UshiamyInputController</string>
+	<key>TISInputSourceID</key>
+	<string>io.github.iridance.inputmethod.Ushiamy</string>
+	<key>TISIntendedLanguage</key>
+	<string>zh-Hant</string>
+	<key>TISIconIsTemplate</key>
+	<true/>
+	<key>tsInputMethodCharacterRepertoireKey</key>
+	<array>
+		<string>Hant</string>
+		<string>Hans</string>
+		<string>Jpan</string>
+	</array>
+	<key>tsInputMethodIconFileKey</key>
+	<string>menu.tiff</string>
+</dict>
+</plist>

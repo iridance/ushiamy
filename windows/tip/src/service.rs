@@ -266,24 +266,8 @@ impl Service {
     fn model(&self) -> Model {
         let table = self.table.borrow().clone();
         let session = self.session.borrow();
-        let typed = session.code().len();
-        let listing = session.is_listing();
-        let code = |c: &ushiamy_engine::Candidate| match &c.code {
-            Some(code) => Some(code.clone()),
-            None if listing => table.shortest_code(&c.text),
-            None if self.hints.get() => table.shortest_code(&c.text).filter(|s| s.len() < typed),
-            None => None,
-        };
         let phonetics = self.settings.get().show_phonetics;
-        let hint = |c: &ushiamy_engine::Candidate| {
-            let mut parts: Vec<String> = code(c).map(|s| s.to_uppercase()).into_iter().collect();
-            let mut chars = c.text.chars();
-            if let (true, Some(one), None) = (phonetics, chars.next(), chars.next()) {
-                // 破音字太多時只列前三個，候選窗才不會太寬
-                parts.extend(table.phonetics.readings(one).into_iter().take(3));
-            }
-            parts.join("  ")
-        };
+        let hint = |c| session.hint(&table, c, self.hints.get(), phonetics);
         Model {
             rows: session
                 .page_items()

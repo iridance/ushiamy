@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine", "shared", "tip", "setup", "e2e"]
+members = ["engine", "shared", "windows/tip", "windows/setup", "windows/e2e", "macos"]
 default-members = ["engine"]
 
 [workspace.package]

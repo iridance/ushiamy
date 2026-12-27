@@ -2,13 +2,13 @@
 fn embed_icons(names: &[&str]) {
     use std::{env, path::PathBuf, process::Command};
     for name in names {
-        println!("cargo:rerun-if-changed=../assets/{name}");
+        println!("cargo:rerun-if-changed=../../assets/{name}");
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let assets = env::current_dir().unwrap().join("../assets");
+    let assets = env::current_dir().unwrap().join("../../assets");
     let script: String = names
         .iter()
         .enumerate()
