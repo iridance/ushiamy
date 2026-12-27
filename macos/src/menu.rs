@@ -1,6 +1,6 @@
 //! 選單列輸入法圖示的選單。
 //!
-//! 選單由系統的另一個程式顯示，子選單不可靠，所以用小標題分組而不用子選單。
+//! 選單由系統的另一個程式顯示，子選單不可靠，所以只用一層，並隱藏用不到的項目。
 
 use crate::files;
 use crate::state::Shared;
@@ -26,45 +26,45 @@ pub enum Action {
 
 pub enum Item {
     Pick(&'static str, bool, Action),
-    Disabled(&'static str),
     Header(&'static str),
     Separator,
+    /// 目前用不到，不顯示。仍佔一個位置，tag 才不會因為選單內容改變而對錯項目
+    Hidden,
 }
 
 pub fn items(s: &Shared) -> Vec<Item> {
     use Item::*;
     let set = s.settings.get();
-    let current = s.lang.get();
-    let mut out = vec![];
-    for lang in Lang::ALL {
-        out.push(if files::exists(lang) {
-            Pick(lang.label(), lang == current, Action::Lang(lang))
-        } else {
-            Disabled(lang.label())
-        });
-    }
+    let shown = |on: bool, item| if on { item } else { Hidden };
+    let toggle = |label, sw, on: bool| Pick(label, on, Action::Set(sw, !on));
+
+    // 只有一種字根表時沒有模式可換，整組不顯示
+    let several = Lang::ALL.into_iter().filter(|&lang| files::exists(lang)).count() > 1;
+    let mut out: Vec<Item> = Lang::ALL
+        .into_iter()
+        .map(|lang| {
+            let item = Pick(lang.label(), lang == s.lang.get(), Action::Lang(lang));
+            shown(several && files::exists(lang), item)
+        })
+        .collect();
+    let imported = files::last_source().is_some();
     out.extend([
-        Separator,
+        shown(several, Separator),
         Pick("全形（Shift+空白鍵）", s.full_width.get(), Action::FullWidth),
+        toggle("Shift+字母輸出小寫英文", Switch::ShiftLowercase, set.shift_lowercase),
+        // `,,SP` 只改 hints，勾選要反映目前實際的狀態
+        toggle("提示簡碼（,,SP）", Switch::ShowHints, s.hints.get()),
+        shown(files::has_phonetics(), toggle("提示注音", Switch::ShowPhonetics, set.show_phonetics)),
         Separator,
-        Header("Shift+字母輸出"),
-        Pick("大寫英文 (A)", !set.shift_lowercase, Action::Set(Switch::ShiftLowercase, false)),
-        Pick("小寫英文 (a)", set.shift_lowercase, Action::Set(Switch::ShiftLowercase, true)),
-        Header("提示字碼"),
-        Pick("簡碼", set.show_hints, Action::Set(Switch::ShowHints, !set.show_hints)),
-        if files::has_phonetics() {
-            Pick("注音", set.show_phonetics, Action::Set(Switch::ShowPhonetics, !set.show_phonetics))
-        } else {
-            Disabled("注音")
-        },
         Header("候選字大小"),
     ]);
     out.extend(FONT_SIZES.map(|(label, n)| Pick(label, set.font_size == n, Action::FontSize(n))));
-    out.extend([Separator, Pick("匯入字根表…", false, Action::Import)]);
-    if files::last_source().is_some() {
-        out.push(Pick("編輯自訂詞", false, Action::UserDict));
-        out.push(Pick("重新匯入（套用自訂詞）", false, Action::Reimport));
-    }
+    out.extend([
+        Separator,
+        shown(imported, Pick("編輯自訂詞…", false, Action::UserDict)),
+        shown(imported, Pick("套用自訂詞", false, Action::Reimport)),
+        Pick("匯入字根表…", false, Action::Import),
+    ]);
     out
 }
 
@@ -86,12 +86,13 @@ pub fn build(mtm: MainThreadMarker, s: &Shared) -> Retained<NSMenu> {
                 entry.setTag(i as isize + 1);
                 entry
             }
-            Item::Disabled(label) | Item::Header(label) => {
+            Item::Header(label) => {
                 let entry = make(label, None);
                 entry.setEnabled(false);
                 entry
             }
             Item::Separator => NSMenuItem::separatorItem(mtm),
+            Item::Hidden => continue,
         };
         menu.addItem(&entry);
     }

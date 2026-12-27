@@ -1,4 +1,4 @@
-use ushiamy_shared::{CLSID_SERVICE, Settings, Switch, write};
+use ushiamy_shared::{CLSID_SERVICE, SETUP, Settings, Switch, write};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::Path;
@@ -236,6 +236,11 @@ unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
 
 pub fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // test.sh 把本程式另存成設定程式：選單執行它時只記下參數
+    let exe = std::env::current_exe().unwrap();
+    if exe.ends_with(SETUP) {
+        return std::fs::write(exe.with_extension("args"), args[1..].join(" ")).unwrap();
+    }
     let (dll, out) = (HSTRING::from(&args[1]), Path::new(&args[2]));
     // 把本程式的 HKCU 導向暫用機碼，測試改設定時不會動到使用者正在用的設定
     let sandbox = w!("Software\\Ushiamy-e2e");
@@ -417,7 +422,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             let (down, right, enter) = (VK_DOWN, VK_RIGHT, VK_RETURN);
             let labels = menu(vec![down, down, down, down, enter], Some(out.join("menu.bmp")));
             println!("選單：{labels:?}");
-            h.check("選單有開啟", labels.len(), 12);
+            h.check("選單有開啟", labels.len(), 16);
             h.types("fqo ", "畑");
             menu(vec![down, enter], None);
             h.types("oek ", "嘸");
@@ -441,6 +446,17 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
                 Some(out.join("hints-menu.bmp")));
             let s = Settings::load();
             h.check("提示可多選", (s.show_hints, s.show_phonetics), (true, true));
+            // 第 11–13 項：交給設定程式
+            let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
+            for (n, want) in [(11, "edit"), (12, "import --last --pause"), (13, "import --pick --pause")] {
+                let _ = std::fs::remove_file(&record);
+                menu([vec![down; n], vec![enter]].concat(), None);
+                let ran = (0..50).find_map(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
+                });
+                h.check("選單執行設定程式", ran.as_deref(), Some(want));
+            }
             menu(vec![VK_ESCAPE], None);
             h.check("按 Esc 不改設定", Settings::load().font_size, 22);
         }

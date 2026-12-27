@@ -3,11 +3,12 @@
 use crate::service::Service;
 use crate::tables;
 use ushiamy_engine::Lang;
-use ushiamy_shared::Switch;
+use ushiamy_shared::{NAME, Switch};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows_core::{HSTRING, Result, w};
+use windows_core::{HSTRING, PCWSTR, Result, w};
 
 const FONT_SIZES: [(&str, u32); 4] = [("小", 15), ("中", 18), ("大", 22), ("特大", 28)];
 
@@ -17,9 +18,13 @@ enum Action {
     Set(Switch, bool),
     FullWidth,
     FontSize(u32),
+    /// 以這些參數執行設定程式
+    Setup(&'static str),
 }
 
 enum Item {
+    /// 執行一個動作，沒有勾選狀態
+    Command(&'static str, Action),
     /// 可勾選（獨立開關）
     Check(&'static str, bool, Action),
     /// 擇一
@@ -33,7 +38,7 @@ enum Item {
 fn items(service: &Service) -> Vec<Item> {
     let s = service.settings();
     let current = service.lang();
-    let toggle = |label, sw| Item::Check(label, s.get(sw), Action::Set(sw, !s.get(sw)));
+    let toggle = |label, sw, on: bool| Item::Check(label, on, Action::Set(sw, !on));
     let mut out: Vec<Item> = Lang::ALL
         .into_iter()
         .map(|lang| {
@@ -79,15 +84,23 @@ fn items(service: &Service) -> Vec<Item> {
         Item::Sub(
             "提示字碼",
             vec![
-                toggle("簡碼", Switch::ShowHints),
+                toggle("簡碼", Switch::ShowHints, service.hints()),
                 if tables::has_phonetics() {
-                    toggle("注音", Switch::ShowPhonetics)
+                    toggle("注音", Switch::ShowPhonetics, s.show_phonetics)
                 } else {
                     Item::Disabled("注音")
                 },
             ],
         ),
     ]);
+    if tables::setup().is_some() {
+        out.extend([
+            Item::Separator,
+            Item::Command("編輯自訂詞…", Action::Setup("edit")),
+            Item::Command("套用自訂詞", Action::Setup("import --last --pause")),
+            Item::Command("匯入字根表…", Action::Setup("import --pick --pause")),
+        ]);
+    }
     out
 }
 
@@ -97,6 +110,10 @@ fn build(items: Vec<Item>, actions: &mut Vec<Action>) -> Result<HMENU> {
         let menu = CreatePopupMenu()?;
         for item in items {
             match item {
+                Item::Command(label, action) => {
+                    actions.push(action);
+                    AppendMenuW(menu, MF_STRING, actions.len(), &HSTRING::from(label))?;
+                }
                 Item::Check(label, on, action) => {
                     actions.push(action);
                     let checked = if on { MF_CHECKED } else { MF_UNCHECKED };
@@ -148,9 +165,29 @@ pub fn show(service: &Service, at: &POINT) -> Result<()> {
         Some(&Action::Set(switch, on)) => service.set_switch(switch, on),
         Some(Action::FullWidth) => service.toggle_full_width(),
         Some(&Action::FontSize(size)) => service.set_font_size(size),
+        Some(&Action::Setup(args)) => run_setup(args),
         None => {}
     }
     Ok(())
+}
+
+/// 字根表在 Program Files，要由設定程式取得管理員權限後寫入。
+fn run_setup(args: &str) {
+    let Some(exe) = tables::setup() else { return };
+    let (exe, args) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: PCWSTR(exe.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    if unsafe { ShellExecuteExW(&mut info) }.is_err() {
+        // 市集 App 等受限制的程式不能執行其他程式
+        let text = w!("目前的程式不允許開啟設定程式。\n請切換到其他程式（例如檔案總管）再試一次。");
+        unsafe { MessageBoxW(None, text, &HSTRING::from(NAME), MB_ICONWARNING | MB_SETFOREGROUND) };
+    }
 }
 
 fn owner() -> Result<HWND> {

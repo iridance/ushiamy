@@ -85,6 +85,12 @@ jobs:
             if (-not $info.ProductVersion -or $info.ProductVersion -ne $setup.ProductVersion) { throw '產品版本不一致' }
           }
           if (-not (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy")) { throw '沒有字根表' }
+          # 輸入法選單的「套用自訂詞」：用安裝目錄裡的設定程式，沿用上次的字根表
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Add-Content "$env:APPDATA\Ushiamy\user.txt" 'zz 自訂' -Encoding utf8
+          $out = & (Join-Path (Split-Path $dll) UshiamySetup.exe) import --last | Out-String
+          $out
+          if ($LASTEXITCODE -or $out -notmatch '含自訂詞 1 筆') { throw '沒有套用自訂詞' }
           $create = "[void][Activator]::CreateInstance([Type]::GetTypeFromCLSID('$clsid')); 'DLL 可載入'"
           foreach ($dir in 'System32', 'SysWOW64') {
             & "$env:windir\$dir\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command $create

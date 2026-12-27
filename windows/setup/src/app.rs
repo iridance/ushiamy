@@ -1,6 +1,6 @@
 use crate::{legacy, pick, register, running};
 use ushiamy_engine::source::{self, Compiled};
-use ushiamy_shared::{NAME, Settings, Switch};
+use ushiamy_shared::{NAME, SETUP, Settings, Switch};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -10,7 +10,7 @@ use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileE
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Console::{SetConsoleCP, SetConsoleOutputCP};
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_core::{HSTRING, PCWSTR, w};
 
@@ -23,6 +23,7 @@ const HELP: &str = "\
 用法：
   ushiamy-setup install [字根表]                     安裝或更新，並匯入字根表
   ushiamy-setup import  [字根表]                     只重新匯入字根表與自訂詞
+  ushiamy-setup edit                                 編輯自訂詞
   ushiamy-setup check   [字根表]                     只檢查字根表能不能用，不安裝
   ushiamy-setup uninstall                            移除
   ushiamy-setup set <設定> <on|off>                  變更設定
@@ -34,6 +35,7 @@ const HELP: &str = "\
   --tab 檔案     官方 .tab（同目錄的簡體、日文字根表會一併匯入）
   --cin 檔案     .cin（UTF-8 或 UTF-16）
   --pick         一律跳出視窗選檔
+  --last         和上次匯入時相同的檔案
 
 自訂詞：%APPDATA%\\Ushiamy\\user.txt，每行「字碼 空白 字詞」。";
 
@@ -53,7 +55,9 @@ pub fn main() {
     if let Err(e) = &result {
         eprintln!("失敗：{e}");
     }
-    if interactive || (elevated_child && result.is_err()) {
+    // 從輸入法選單執行時加上 --pause，視窗才不會一閃而過
+    let pause = interactive || (!elevated_child && args.iter().any(|a| a == "--pause"));
+    if pause || (elevated_child && result.is_err()) {
         println!("按 Enter 關閉…");
         let _ = std::io::stdin().read_line(&mut String::new());
     }
@@ -73,6 +77,7 @@ fn run(args: &[String]) -> Res {
             println!("字根表可以使用。");
             Ok(())
         }
+        "edit" => edit(&user_dict(args)?),
         "set" => set(args),
         "status" => {
             let s = Settings::load();
@@ -114,6 +119,45 @@ fn set(args: &[String]) -> Res {
     Ok(())
 }
 
+/// 用預設的文字編輯器打開自訂詞，還沒有檔案時先建立。
+fn edit(dict: &Path) -> Res {
+    if !dict.exists() {
+        fs::create_dir_all(dict.parent().ok_or("自訂詞的路徑不正確")?)?;
+        fs::write(dict, "# 每行：字碼 空白 字詞。存檔後在「中／英」圖示按右鍵，選「套用自訂詞」。\r\n")?;
+    }
+    let opened = unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(dict.as_os_str()), None, None, SW_SHOWNORMAL)
+    };
+    // 依文件，大於 32 才是成功
+    if opened.0 as usize > 32 { Ok(()) } else { Err(format!("無法打開 {}", dict.display()).into()) }
+}
+
+/// 記錄這次匯入來源的檔案，供 `--last` 使用。
+fn source_note(dict: &Path) -> PathBuf {
+    dict.with_file_name("source.txt")
+}
+
+/// 記不住不影響這次匯入，只是下次要重選，所以忽略錯誤。
+fn remember_source(args: &[String], dict: &Path) {
+    let chosen = SOURCES.iter().find_map(|&flag| Some((flag, option(args, flag)?)));
+    let note = source_note(dict);
+    if let Some((flag, path)) = chosen
+        && let Ok(path) = std::path::absolute(path)
+    {
+        let _ = note.parent().map(fs::create_dir_all);
+        let _ = fs::write(note, format!("{flag}\n{}\n", path.display()));
+    } else {
+        let _ = fs::remove_file(note); // 用的是已安裝的官方版
+    }
+}
+
+/// 上次的來源；檔案已經不在時回傳 None，照沒有指定處理。
+fn last_source(dict: &Path) -> Option<[String; 2]> {
+    let note = fs::read_to_string(source_note(dict)).ok()?;
+    let (flag, path) = note.trim_end().split_once('\n')?;
+    (SOURCES.contains(&flag) && Path::new(path).exists()).then(|| [flag.into(), path.into()])
+}
+
 /// 需要系統管理員的動作。未提權時自己重新啟動一份提權的，再回來做「目前使用者」的部分。
 fn admin(args: &[String]) -> Res {
     let command = args[0].as_str();
@@ -126,7 +170,11 @@ fn admin(args: &[String]) -> Res {
     let args = &if command == "uninstall" || elevated_child {
         args.to_vec()
     } else {
-        choose_source(args, &dict)?
+        let mut args = args.to_vec();
+        if args.iter().any(|a| a == "--last") {
+            args.extend(last_source(&dict).into_iter().flatten());
+        }
+        choose_source(&args, &dict)?
     };
     if command == "uninstall" && !elevated_child {
         register::set_user_profile(false);
@@ -150,6 +198,9 @@ fn admin(args: &[String]) -> Res {
     }
     if elevated_child {
         return Ok(());
+    }
+    if command != "uninstall" {
+        remember_source(args, &dict);
     }
     match command {
         "install" => {
@@ -314,6 +365,8 @@ fn install(tables: &Compiled) -> Res {
     let (x64, x86) = (app.join("ushiamy-x64.dll"), app.join("ushiamy-x86.dll"));
     fs::write(&x64, DLL_X64)?;
     fs::write(&x86, DLL_X86)?;
+    // 輸入法選單的匯入與自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
+    fs::write(app.join(SETUP), fs::read(env::current_exe()?)?)?;
     register::register(&x64, &x86)?;
     remove_old_apps(&root()?, Some(&app));
     remove_legacy()

@@ -295,7 +295,7 @@ impl Controller {
             Action::UserDict => {
                 let path = files::user_dict();
                 if !path.exists() {
-                    let _ = std::fs::write(&path, "# 每行：字碼 空白 字詞。存檔後從輸入法選單選「重新匯入」。\n");
+                    let _ = std::fs::write(&path, "# 每行：字碼 空白 字詞。存檔後從輸入法選單選「套用自訂詞」。\n");
                 }
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
                 NSWorkspace::sharedWorkspace().openURL(&url);

@@ -24,6 +24,7 @@ mod mac {
     use ushiamy_mac::controller::Controller;
     use ushiamy_mac::panel::{Model, Panel, Row};
     use ushiamy_mac::{files, state::shared};
+    use ushiamy_engine::Lang;
     use ushiamy_shared::Switch;
 
     #[derive(Default)]
@@ -239,11 +240,40 @@ mod mac {
         app.expect("中斷組字時清掉字根", "");
         app.check("中斷後收起候選窗", panel_visible(), false);
 
-        let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*app.controller, menu] };
-        let menu = menu.expect("選單");
-        let item = menu.itemWithTitle(&NSString::from_str("小寫英文 (a)")).expect("選單項目");
-        let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*item] };
+        let menu = || -> Retained<NSMenu> {
+            let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*app.controller, menu] };
+            menu.expect("選單")
+        };
+        let titles = || menu().itemArray().iter().map(|i| i.title().to_string()).collect::<Vec<_>>().join("|");
+        let pick = |title: &str| {
+            let item = menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目");
+            let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*item] };
+        };
+        let checked = |title: &str| {
+            menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目").state() == NSControlStateValueOn
+        };
+        let common = "全形（Shift+空白鍵）|Shift+字母輸出小寫英文|提示簡碼（,,SP）||候選字大小|小|中|大|特大||\
+                      編輯自訂詞…|套用自訂詞|匯入字根表…";
+        app.check("只有繁體時不列出模式", titles(), common.to_string());
+        pick("Shift+字母輸出小寫英文");
         app.check("選單可改設定", shared().settings.get().shift_lowercase, true);
+        app.check("選單顯示勾選", checked("Shift+字母輸出小寫英文"), true);
+        pick("Shift+字母輸出小寫英文");
+        app.check("再選一次即關閉", shared().settings.get().shift_lowercase, false);
+        let hints = shared().hints.get();
+        app.typing(",,sp");
+        app.expect("簡碼指令不輸出文字", "");
+        app.check("指令改變後選單跟著變", (shared().hints.get(), checked("提示簡碼（,,SP）")), (!hints, !hints));
+
+        // 選單開著時多了一種字根表，原本的項目仍要對到同一個動作
+        let old = menu().itemWithTitle(&NSString::from_str("特大")).expect("選單項目");
+        let tables = files::tables();
+        std::fs::copy(tables.join(Lang::Traditional.file_name()), tables.join(Lang::Japanese.file_name())).expect("複製");
+        let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*old] };
+        app.check("內容改變後項目不會對錯", shared().settings.get().font_size, 28);
+        app.check("有兩種字根表時列出模式", titles(), format!("繁體中文|日文||{common}"));
+        pick("日文");
+        app.check("選單可切換模式", shared().lang.get(), Lang::Japanese);
 
         if let Ok(dir) = std::env::var("USHIAMY_SHOTS") {
             screenshots(mtm, &dir);

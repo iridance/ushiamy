@@ -167,6 +167,11 @@ impl Service {
         let _ = ushiamy_shared::write("FontSize", size);
     }
 
+    /// 目前是否提示簡碼；`,,SP` 可暫時切換，所以不一定和設定相同
+    pub fn hints(&self) -> bool {
+        self.hints.get()
+    }
+
     pub fn is_full_width(&self) -> bool {
         self.session.borrow().full_width
     }

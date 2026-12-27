@@ -11,11 +11,11 @@
 - 官方 `liu-uni.tab`（同目錄若有 `liu-uni2`–`4.tab`，會一併匯入簡體、打繁出簡、日文）
 - `.cin` 字根表（UTF-8 或 UTF-16，只有繁體模式）
 
-想改用其他字根表時，執行 `UshiamySetup.exe import --pick`。其他指令見 `UshiamySetup.exe help`。
+想改用其他字根表時，在工作列的「中／英」圖示按右鍵，選「匯入字根表」。其他指令見 `UshiamySetup.exe help`。
 
 ### macOS（測試中）
 
-需要 macOS 12 以上。v0.1.1 之後的版本才會在 Releases 提供安裝檔。
+需要 macOS 12 以上。
 
 1. 打開「終端機」，貼上這一行並按 Enter，再輸入登入密碼（輸入時不會顯示）：
 
@@ -27,7 +27,7 @@
 3. 已安裝官方 macOS 版嘸蝦米時會自動匯入字根表；沒有安裝時，第一次使用會請你選擇 `liu-uni.tab` 或 `.cin` 檔。
 
 用 Caps Lock 切換中／英是 macOS 內建的功能：打開「系統設定 → 鍵盤 → 輸入方式」裡的「使用大寫鎖定鍵切換 ABC 輸入方式」，長按仍可鎖定大寫。macOS 版沒有 Shift 切換，也沒有「預設輸入模式」。
-設定都在輸入法選單裡；自訂詞從選單的「編輯自訂詞」修改，再選「重新匯入」。
+設定都在輸入法選單裡；自訂詞從選單的「編輯自訂詞」修改，存檔後再選「套用自訂詞」。
 
 ## 移除
 
@@ -89,6 +89,7 @@
 - Shift+字母輸出：大寫英文、小寫英文
 - 候選字大小
 - 提示字碼：簡碼、注音（可多選）
+- 編輯自訂詞、套用自訂詞、匯入字根表（套用與匯入會要求系統管理員權限）
 
 同音字、注音查詢與注音提示需要官方版的 `liuphon.tab`（安裝時自動匯入）；沒有時其他功能照常使用。
 
@@ -98,7 +99,7 @@
     UshiamySetup.exe set DefaultChinese off   # 預設英文輸入
     UshiamySetup.exe set FontSize 22
 
-自訂詞放在 `%APPDATA%\Ushiamy\user.txt`，每行「字碼 空白 字詞」，改完執行 `UshiamySetup.exe import`。
+自訂詞放在 `%APPDATA%\Ushiamy\user.txt`，每行「字碼 空白 字詞」。從選單的「編輯自訂詞」修改，存檔後再選「套用自訂詞」。
 
 ## 開發
 

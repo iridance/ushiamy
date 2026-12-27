@@ -11,6 +11,9 @@ pub const GUID_CANDIDATE_UI: GUID = GUID::from_u128(0xe27a40b9_0c65_4d92_a1f8_63
 /// zh-TW
 pub const LANGID: u16 = 0x0404;
 
+/// 安裝時和 DLL 放在同一個目錄的設定程式
+pub const SETUP: &str = "UshiamySetup.exe";
+
 pub const KEY: PCWSTR = w!("Software\\Ushiamy");
 
 pub(crate) fn read(name: &str) -> Option<u32> {

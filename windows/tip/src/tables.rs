@@ -1,16 +1,27 @@
 //! 字根表載入。每種模式第一次用到時才讀檔，每個執行緒各一份。
 
 use ushiamy_engine::{Lang, PHONETICS_FILE, Table};
+use ushiamy_shared::SETUP;
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 
-/// DLL 在 `<安裝目錄>\app-<版本>\`，字根表在 `<安裝目錄>\tables\`。
-fn directory() -> Option<PathBuf> {
+/// DLL 所在的 `<安裝目錄>\app-<版本>\`
+fn app() -> Option<PathBuf> {
     let mut buf = [0u16; 1024];
     let n = unsafe { GetModuleFileNameW(Some(crate::module()), &mut buf) } as usize;
     let dll = PathBuf::from(String::from_utf16_lossy(buf.get(..n)?));
-    Some(dll.parent()?.parent()?.join("tables"))
+    Some(dll.parent()?.to_path_buf())
+}
+
+/// `<安裝目錄>\tables\`
+fn directory() -> Option<PathBuf> {
+    Some(app()?.parent()?.join("tables"))
+}
+
+/// 安裝時一起放進來的設定程式
+pub fn setup() -> Option<PathBuf> {
+    app().map(|dir| dir.join(SETUP)).filter(|exe| exe.exists())
 }
 
 pub fn exists(lang: Lang) -> bool {
