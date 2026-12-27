@@ -265,6 +265,9 @@ impl Controller {
             let layout = NSString::from_str("com.apple.keylayout.ABC");
             let _: () = unsafe { msg_send![client, overrideKeyboardWithKeyboardNamed: &*layout] };
         }
+        if s.table.borrow().is_empty() && files::ensure_table() {
+            s.reload_table();
+        }
         if s.table.borrow().is_empty() && !s.asked_for_table.replace(true) {
             // 等啟用流程結束再問，否則會卡住正要輸入的程式
             let ask = RcBlock::new(|_timer: std::ptr::NonNull<NSTimer>| {
@@ -397,7 +400,10 @@ pub fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         [] => return serve(),
-        ["install"] => input_source::install(false),
+        ["install"] => {
+            files::ensure_table();
+            input_source::install(false)
+        }
         ["install", "--select"] => input_source::install(true),
         ["import", path] => files::import(path.as_ref()).map(|lines| println!("{}", lines.join("\n"))),
         ["status"] => {
