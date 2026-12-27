@@ -7,6 +7,7 @@ use crate::panel::{Model, Panel, Row};
 use crate::state::{Shared, shared};
 use crate::{files, input_source, keys};
 use block2::RcBlock;
+use objc2::exception;
 use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadMarker, Message, define_class, msg_send};
@@ -30,9 +31,17 @@ pub struct State {
     marked: Cell<bool>,
 }
 
-/// panic 不可穿過 Objective-C；出錯時當成沒處理，讓應用程式照常收到按鍵。
+/// panic 不可穿過 Objective-C，Objective-C 例外也不可穿過 `catch_unwind`（會直接當掉）。
+/// 出錯時記錄下來並當成沒處理，讓應用程式照常收到按鍵。
 fn guard<T: Default>(f: impl FnOnce() -> T) -> T {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or_default()
+    match catch_unwind(AssertUnwindSafe(|| exception::catch(AssertUnwindSafe(f)))) {
+        Ok(Ok(value)) => value,
+        Ok(Err(e)) => {
+            eprintln!("Ushiamy：{e:?}");
+            T::default()
+        }
+        Err(_) => T::default(),
+    }
 }
 
 define_class!(

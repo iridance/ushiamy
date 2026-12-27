@@ -6,7 +6,11 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    mac::main();
+    // 顯示 Objective-C 例外的內容，否則只會看到「aborting」
+    if let Err(e) = objc2::exception::catch(std::panic::AssertUnwindSafe(mac::main)) {
+        println!("FAIL 例外：{e:?}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -180,6 +184,7 @@ mod mac {
         let report = files::import(&cin).expect("匯入");
         println!("{}", report.join("\n"));
 
+        println!("建立 controller");
         let client = Client::new();
         let controller: Option<Retained<Controller>> = unsafe {
             msg_send![Controller::alloc(), initWithServer: None::<&AnyObject>, delegate: None::<&AnyObject>, client: &*client]
@@ -190,6 +195,7 @@ mod mac {
             flags: Cell::new(NONE),
             failures: Cell::new(0),
         };
+        println!("設定");
         // 不受這台電腦目前設定影響
         for (switch, on) in [(Switch::CapsToggle, true), (Switch::DefaultChinese, true), (Switch::ShiftLowercase, false)] {
             shared().set_switch(switch, on);
