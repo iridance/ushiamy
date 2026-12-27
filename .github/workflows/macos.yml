@@ -1,4 +1,4 @@
-# macOS 版：測試 → 建置安裝檔 → 在同一台乾淨的 Mac 上試裝。
+# macOS 版：測試 → 建置安裝檔 → 在同一台乾淨的 Mac 上試裝。release.yml 發布時也會呼叫。
 name: macos
 
 on:
@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths: [macos/**, engine/**, shared/**, assets/**, Cargo.*, .github/workflows/macos.yml]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -49,14 +50,24 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
           rustup default "$RUST_VERSION"
       - run: ./macos/build.sh
+      - name: 計算 SHA-256
+        run: cd dist && shasum -a 256 Ushiamy.pkg | tee Ushiamy.pkg.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer
-          path: dist/Ushiamy.pkg
+          name: installer-macos
+          path: dist/Ushiamy.pkg*
           if-no-files-found: error
-      - name: 安裝並匯入字根表
+      - name: 用 README 的指令安裝，並匯入字根表
         run: |
-          sudo installer -pkg dist/Ushiamy.pkg -target /
+          # 只把下載網址換成本機，其餘照 README 執行
+          python3 -m http.server 8000 --bind 127.0.0.1 -d dist & server=$!
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:8000/
+          grep -F 'sudo installer -pkg' README.md \
+            | sed 's|https://github.com/iridance/ushiamy/releases/latest/download|http://127.0.0.1:8000|' > install.sh
+          cat install.sh
+          [ "$(grep -c 127.0.0.1 install.sh)" = 1 ]
+          zsh -e install.sh
+          kill $server
           app="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
           lipo -archs "$app"
           printf '%%chardef begin\nna 測\n%%chardef end\n' > test.cin

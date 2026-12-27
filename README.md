@@ -15,9 +15,14 @@
 
 ### macOS（測試中）
 
-需要 macOS 12 以上。安裝檔由 `macos/build.sh` 產生，還沒有放上 Releases。
+需要 macOS 12 以上。v0.1.1 之後的版本才會在 Releases 提供安裝檔。
 
-1. 打開 `Ushiamy.pkg`。安裝檔沒有 Apple 簽章，被擋下時到「系統設定 → 隱私權與安全性」按「強制打開」。
+1. 打開「終端機」，貼上這一行並按 Enter，再輸入登入密碼（輸入時不會顯示）：
+
+        (cd "$(mktemp -d)" && curl -fL --remote-name-all "https://github.com/iridance/ushiamy/releases/latest/download/Ushiamy.pkg{,.sha256}" && shasum -a 256 -c Ushiamy.pkg.sha256 && sudo installer -pkg Ushiamy.pkg -target /)
+
+   它會下載最新版、核對 SHA-256，相符才安裝。更新時再執行一次即可。
+   安裝檔沒有 Apple 簽章，用瀏覽器下載 `Ushiamy.pkg` 再打開會被擋下，要到「系統設定 → 隱私權與安全性」按「強制打開」；用這行指令就不必。
 2. 到「系統設定 → 鍵盤 → 輸入方式 → 編輯」按「＋」，在繁體中文裡加入「有蝦米」（macOS 規定第三方輸入法要由使用者自己加入）。右邊清單一片空白時直接按「加入」即可（系統的顯示問題）；仍找不到時，先登出再登入。
 3. 已安裝官方 macOS 版嘸蝦米時會自動匯入字根表；沒有安裝時，第一次使用會請你選擇 `liu-uni.tab` 或 `.cin` 檔。
 
@@ -111,7 +116,7 @@ macOS 版要在 Mac 上建置：
     cargo test -p ushiamy-mac   # 送入按鍵事件，檢查打出的字
     ./macos/build.sh            # 產生 dist/Ushiamy.pkg
 
-發布新版：改 `Cargo.toml` 的 `version`，commit 後推送同版本的標籤，GitHub Actions 會測試、建置、試裝並發布安裝檔：
+發布新版：改 `Cargo.toml` 的 `version`，commit 後推送同版本的標籤，GitHub Actions 會測試、建置、試裝並發布 Windows 與 macOS 的安裝檔：
 
     git tag v0.1.0 && git push origin v0.1.0
 

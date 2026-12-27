@@ -1,4 +1,4 @@
-# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 上試裝 → 發布 Release。
+# 推送 v* 標籤時：測試 → 建置 → 在乾淨的 Windows 與 Mac 上試裝 → 發布 Release。
 # 手動執行（workflow_dispatch）只測試與建置，不會發布。
 name: release
 
@@ -94,9 +94,12 @@ jobs:
           Run uninstall
           if (Test-Path "Registry::HKLM\Software\Classes\CLSID\$clsid") { throw '移除後仍有登錄' }
 
+  macos:
+    uses: ./.github/workflows/macos.yml
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, install]
+    needs: [build, install, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -105,21 +108,25 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-macos
       - name: 發布 Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sha256sum -c UshiamySetup.exe.sha256
+          sha256sum -c UshiamySetup.exe.sha256 Ushiamy.pkg.sha256
           cat > notes.md <<'NOTES'
-          下載 `UshiamySetup.exe`，雙擊即可安裝，再按 Win+空白鍵切換到「有蝦米」。
+          - **Windows**：下載 `UshiamySetup.exe`，雙擊即可安裝，再按 Win+空白鍵切換到「有蝦米」。
+          - **macOS（測試中）**：建議用終端機指令安裝，步驟見 [README](https://github.com/iridance/ushiamy#macos測試中)；也可以下載 `Ushiamy.pkg`。
 
           - **需要自備字根表**：會自動讀取已安裝的官方嘸蝦米；沒有安裝時，請選擇自己的 `liu-uni.tab` 或 `.cin` 檔。
-          - 安裝檔沒有數位簽章，Windows 可能會跳出安全警告；可用 `.sha256` 檔核對內容。簽章規劃見 [Code signing policy](https://github.com/iridance/ushiamy/blob/main/CODE_SIGNING_POLICY.md)。
+          - 安裝檔沒有受信任的數位簽章，Windows 與 macOS 可能會跳出安全警告或擋下；可用 `.sha256` 檔核對內容。簽章規劃見 [Code signing policy](https://github.com/iridance/ushiamy/blob/main/CODE_SIGNING_POLICY.md)。
           - 移除方式見 [README](https://github.com/iridance/ushiamy#移除)。
-          - 更新後，已開啟的程式要重開（或登出 Windows 再登入）才會使用新版。
+          - Windows 更新後，已開啟的程式要重開（或登出再登入）才會使用新版。
 
           非官方專案，與行易有限公司無關。授權為 MIT。
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "有蝦米 $GITHUB_REF_NAME" \
-            --notes-file notes.md --generate-notes UshiamySetup.exe UshiamySetup.exe.sha256
+            --notes-file notes.md --generate-notes UshiamySetup.exe UshiamySetup.exe.sha256 Ushiamy.pkg Ushiamy.pkg.sha256

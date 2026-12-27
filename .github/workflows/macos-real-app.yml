@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: 安裝並匯入測試用字根表
         run: |
-          gh run download "$RUN_ID" -n installer -D pkg
+          gh run download "$RUN_ID" -n installer-macos -D pkg
           sudo installer -pkg pkg/Ushiamy.pkg -target /
           printf '%%chardef begin\nna 測\nna 試\nnab 蝦\n%%chardef end\n' > test.cin
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" import test.cin
