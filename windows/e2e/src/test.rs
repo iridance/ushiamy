@@ -287,6 +287,10 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+        // 設定導到測試用的位置，不碰使用者自己的
+        let home = Path::new(&dll.to_string()).with_extension("home");
+        let _ = std::fs::remove_dir_all(&home);
+        std::env::set_var("USERPROFILE", &home);
         for s in Switch::ALL {
             write(s.name(), Settings::default().get(s).into()).unwrap();
         }
@@ -382,6 +386,20 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             let after = h.text();
             h.check("滑鼠點選", after.ends_with('對') && after.len() < before.len() + 3, true);
         }
+
+        // 舊版的設定在登錄檔：沿用，並在下次修改時搬進共用的檔案
+        let settings = home.join(".ushiamy").join("settings.txt");
+        let saved = std::fs::read(&settings).unwrap();
+        std::fs::remove_file(&settings).unwrap();
+        let on = 1u32;
+        let value = Some((&raw const on).cast());
+        RegSetKeyValueW(HKEY_CURRENT_USER, w!("Software\\Ushiamy"), w!("ShowPhonetics"), REG_DWORD.0, value, 4).ok().unwrap();
+        h.check("沿用登錄檔的舊設定", Settings::load().show_phonetics, true);
+        write("FontSize", 30).unwrap();
+        RegDeleteTreeW(HKEY_CURRENT_USER, w!("Software\\Ushiamy")).ok().unwrap();
+        let s = Settings::load();
+        h.check("舊設定搬進共用的檔案", (s.show_phonetics, s.font_size), (true, 30));
+        std::fs::write(&settings, saved).unwrap();
 
         h.check("預設熱鍵為 Caps Lock", h.press(VK_CAPITAL, false) && !h.is_open(), true);
         h.press(VK_SHIFT, true);

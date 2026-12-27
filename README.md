@@ -44,7 +44,7 @@
 會移除輸入法、登錄資料與匯入的字根表。還有程式在使用的檔案，會在下次開機時刪除。
 自訂詞與設定會保留；要一併清除時，在 PowerShell 執行：
 
-    Remove-Item -Recurse "$env:APPDATA\Ushiamy", HKCU:\Software\Ushiamy
+    Remove-Item -Recurse "$env:APPDATA\Ushiamy", "$env:USERPROFILE\.ushiamy", HKCU:\Software\Ushiamy
 
 ### macOS
 

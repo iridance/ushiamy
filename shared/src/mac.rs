@@ -2,7 +2,11 @@
 
 use objc2_foundation::{NSNumber, NSString, NSUserDefaults};
 
-pub(crate) fn read(name: &str) -> Option<u32> {
+pub(crate) fn reader() -> impl Fn(&str) -> Option<u32> {
+    read
+}
+
+fn read(name: &str) -> Option<u32> {
     let value = NSUserDefaults::standardUserDefaults().objectForKey(&NSString::from_str(name))?;
     Some(value.downcast::<NSNumber>().ok()?.as_u32())
 }

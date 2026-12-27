@@ -7,17 +7,17 @@ mod mac;
 mod registry;
 
 #[cfg(target_os = "macos")]
-use mac::read;
+use mac::reader;
 #[cfg(target_os = "macos")]
 pub use mac::write;
 #[cfg(windows)]
-use registry::read;
+use registry::reader;
 #[cfg(windows)]
 pub use registry::*;
 
 pub const NAME: &str = "有蝦米";
 
-/// Windows 存在 HKCU\Software\Ushiamy（DWORD），macOS 存在 UserDefaults。
+/// Windows 存在使用者資料夾的 .ushiamy\settings.txt，macOS 存在 UserDefaults。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// 中英切換熱鍵二選一：true 為 Caps Lock（不再鎖定大寫，Shift+Caps Lock 仍可鎖定），
@@ -91,6 +91,7 @@ impl Switch {
 impl Settings {
     pub fn load() -> Settings {
         let d = Settings::default();
+        let read = reader();
         let flag = |s: Switch, default| read(s.name()).map_or(default, |v| v != 0);
         Settings {
             caps_toggle: flag(Switch::CapsToggle, d.caps_toggle),
