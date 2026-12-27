@@ -215,6 +215,11 @@ impl Service {
         }
     }
 
+    pub fn save_learned(&self) {
+        self.check_learning();
+        self.learning.save();
+    }
+
     fn is_learning(&self) -> bool {
         self.settings.get().learn && self.lang.get() == Lang::Traditional
     }
@@ -602,8 +607,7 @@ impl Service_Impl {
 
     fn deactivate(&self) {
         self.cancel();
-        self.check_learning();
-        self.learning.save();
+        self.save_learned();
         let window = self.window.take();
         drop(window);
         let sinks = self.sinks.take();

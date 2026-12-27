@@ -165,7 +165,13 @@ pub fn show(service: &Service, at: &POINT) -> Result<()> {
         Some(&Action::Set(switch, on)) => service.set_switch(switch, on),
         Some(Action::FullWidth) => service.toggle_full_width(),
         Some(&Action::FontSize(size)) => service.set_font_size(size),
-        Some(&Action::Setup(args)) => run_setup(args),
+        Some(&Action::Setup(args)) => {
+            // 剛打的字還沒寫入，不先存檔的話清單上看不到
+            if args == "learned" {
+                service.save_learned();
+            }
+            run_setup(args);
+        }
         None => {}
     }
     Ok(())

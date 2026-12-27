@@ -205,7 +205,7 @@ fn show_learned(window: bool) -> Res {
         # 不想要的詞，請加到選單的「編輯排除的詞」。\r\n\r\n");
     let words = learned.words();
     if words.is_empty() {
-        text += "（還沒有學到詞）\r\n";
+        text += "（還沒有學到詞：同一個詞要打三次以上才會出現）\r\n";
     }
     for (word, n) in words {
         text += &format!("{word}\t{n}\r\n");

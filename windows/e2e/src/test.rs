@@ -590,6 +590,15 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
                 std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
             });
             h.check("選單執行設定程式", ran.as_deref(), Some("import --last"));
+            // 第 11 項的子選單：檢視學到的詞，要先把剛打的存檔
+            write("Learn", 1).unwrap();
+            h.keys.OnSetFocus(true).unwrap();
+            learn::forget(&learn_dir().unwrap()).unwrap();
+            practice(&h, 3);
+            h.check("打完還沒寫入", learned.exists(), false);
+            menu([vec![down; 11], vec![right, down, down, enter]].concat(), Some(out.join("suggest-menu.bmp")));
+            let text = std::fs::read_to_string(&learned).unwrap_or_default();
+            h.check("檢視前先存檔", text.contains("麗高嘸\t3\t"), true);
         }
 
         h.check("Shift+字母預設放行（大寫）", h.press(VK_A, true), false);
