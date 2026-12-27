@@ -79,6 +79,10 @@ jobs:
             $dll = $key.GetValue('')
             if (-not (Test-Path $dll)) { throw "找不到 $dll" }
             "$view $dll"
+            # 簽章服務要求每個執行檔的產品名稱與版本一致
+            $setup, $info = (Get-Item UshiamySetup.exe, $dll).VersionInfo
+            if ($info.ProductName -ne 'Ushiamy' -or $setup.ProductName -ne 'Ushiamy') { throw '產品名稱不正確' }
+            if (-not $info.ProductVersion -or $info.ProductVersion -ne $setup.ProductVersion) { throw '產品版本不一致' }
           }
           if (-not (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy")) { throw '沒有字根表' }
           $create = "[void][Activator]::CreateInstance([Type]::GetTypeFromCLSID('$clsid')); 'DLL 可載入'"
@@ -111,10 +115,11 @@ jobs:
           下載 `UshiamySetup.exe`，雙擊即可安裝，再按 Win+空白鍵切換到「有蝦米」。
 
           - **需要自備字根表**：會自動讀取已安裝的官方嘸蝦米；沒有安裝時，請選擇自己的 `liu-uni.tab` 或 `.cin` 檔。
-          - 安裝檔沒有數位簽章，Windows 可能會跳出安全警告；可用 `.sha256` 檔核對內容。
+          - 安裝檔沒有數位簽章，Windows 可能會跳出安全警告；可用 `.sha256` 檔核對內容。簽章規劃見 [Code signing policy](https://github.com/iridance/ushiamy/blob/main/CODE_SIGNING_POLICY.md)。
+          - 移除方式見 [README](https://github.com/iridance/ushiamy#移除)。
           - 更新後，已開啟的程式要重開（或登出 Windows 再登入）才會使用新版。
 
-          非官方專案，與行易有限公司無關。授權為 MIT + Commons Clause，禁止收費販售。
+          非官方專案，與行易有限公司無關。授權為 MIT。
           NOTES
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "有蝦米 $GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes UshiamySetup.exe UshiamySetup.exe.sha256

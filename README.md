@@ -24,6 +24,33 @@
 用 Caps Lock 切換中／英是 macOS 內建的功能：打開「系統設定 → 鍵盤 → 輸入方式」裡的「使用大寫鎖定鍵切換 ABC 輸入方式」，長按仍可鎖定大寫。macOS 版沒有 Shift 切換，也沒有「預設輸入模式」。
 設定都在輸入法選單裡；自訂詞從選單的「編輯自訂詞」修改，再選「重新匯入」。
 
+## 移除
+
+### Windows
+
+在 `UshiamySetup.exe` 所在的資料夾打開終端機執行（檔案已刪除時，重新下載即可）：
+
+    .\UshiamySetup.exe uninstall
+
+會移除輸入法、登錄資料與匯入的字根表。還有程式在使用的檔案，會在下次開機時刪除。
+自訂詞與設定會保留；要一併清除時，在 PowerShell 執行：
+
+    Remove-Item -Recurse "$env:APPDATA\Ushiamy", HKCU:\Software\Ushiamy
+
+### macOS
+
+1. 到「系統設定 → 鍵盤 → 輸入方式 → 編輯」選「有蝦米」，按「－」移除。
+2. 在「終端機」執行：
+
+        sudo rm -rf "/Library/Input Methods/Ushiamy.app"
+        sudo pkgutil --forget io.github.iridance.inputmethod.Ushiamy
+        killall Ushiamy
+
+自訂詞、字根表與設定會保留；要一併清除時再執行：
+
+    rm -rf ~/Library/"Application Support"/Ushiamy
+    defaults delete io.github.iridance.inputmethod.Ushiamy
+
 ## 練習打字
 
 [有蝦米打字練習](https://iridance.github.io/ushiamy/)：二十篇文章逐行輸入，即時檢查對錯並計算速度，另有字根練習表。
@@ -108,12 +135,12 @@ macOS 版要在 Mac 上建置：
 
     git tag pages-v1 && git push origin pages-v1
 
+## Code signing policy
+
+目前的安裝檔沒有受信任的數位簽章。簽章規劃、核准人員與隱私聲明見 [Code signing policy](CODE_SIGNING_POLICY.md)（草稿）。
+
 ## 授權
 
-[MIT + Commons Clause](LICENSE)，原始碼公開，但不是 OSI 定義的開源授權：
+[MIT](LICENSE)：可自由使用、修改、散布與販售，散布時須保留授權聲明。
 
-- 可以：個人或公司使用（包括商業工作）、修改、免費轉發，轉發時須保留授權聲明
-- 不可以：收費販售本軟體或其修改版，或販售價值主要來自本軟體的產品與服務
-
-以上是摘要，以 [LICENSE](LICENSE) 內容為準。
 嘸蝦米字根表與讀音資料是行易有限公司的著作，不包含在本專案中，也不在這份授權範圍內。
