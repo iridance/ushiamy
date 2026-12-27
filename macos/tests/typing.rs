@@ -120,12 +120,6 @@ mod mac {
             keys.chars().for_each(|c| self.key(c, NONE));
         }
 
-        fn flags_changed(&self, flags: NSEventModifierFlags, code: u16) {
-            self.flags.set(flags);
-            let handled = self.event(NSEventType::FlagsChanged, flags, "", "", code);
-            self.check("修飾鍵不攔截", handled, false);
-        }
-
         fn check<T: PartialEq + std::fmt::Debug>(&self, name: &str, got: T, want: T) {
             if got == want {
                 println!("ok   {name}");
@@ -202,9 +196,7 @@ mod mac {
         };
         println!("設定");
         // 不受這台電腦目前設定影響
-        for (switch, on) in [(Switch::CapsToggle, true), (Switch::DefaultChinese, true), (Switch::ShiftLowercase, false)] {
-            shared().set_switch(switch, on);
-        }
+        shared().set_switch(Switch::ShiftLowercase, false);
         let _: () = unsafe { msg_send![&*app.controller, activateServer: &*app.client] };
 
         app.typing("na");
@@ -230,31 +222,13 @@ mod mac {
         app.key('c', NSEventModifierFlags::Command);
         app.expect("Command 快速鍵不攔截", "");
 
-        // 平常由系統切到 ABC；燈亮代表長按鎖定大寫，照一般鍵盤規則
-        app.flags_changed(CAPS, 57);
+        // 中英由系統切到 ABC；燈亮代表長按鎖定大寫，照一般鍵盤規則
+        app.flags.set(CAPS);
         app.typing("ab");
         app.key('c', SHIFT);
         app.expect("鎖定大寫時直接出英文", "ABc");
-        app.flags_changed(NONE, 57);
-        app.flags_changed(SHIFT, 56);
-        app.flags_changed(NONE, 56);
-        app.typing("na ");
-        app.expect("選 Caps Lock 時單按 Shift 不切換", "測");
+        app.flags.set(NONE);
 
-        shared().set_switch(Switch::CapsToggle, false);
-        app.flags_changed(SHIFT, 56);
-        app.flags_changed(NONE, 56);
-        app.typing("na ");
-        app.expect("單按 Shift 切到英文", "na ");
-        app.flags_changed(SHIFT, 60);
-        app.flags_changed(NONE, 60);
-        app.typing("na ");
-        app.expect("右 Shift 切回中文", "測");
-        app.flags_changed(SHIFT, 56);
-        app.key('b', SHIFT);
-        app.flags_changed(NONE, 56);
-        app.typing("na ");
-        app.expect("Shift+字母不算單按", "B測");
         app.key(' ', SHIFT);
         app.key('1', NONE);
         app.expect("全形", "１");
@@ -267,13 +241,9 @@ mod mac {
 
         let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*app.controller, menu] };
         let menu = menu.expect("選單");
-        let item = menu.itemWithTitle(&NSString::from_str("英文")).expect("選單項目");
+        let item = menu.itemWithTitle(&NSString::from_str("小寫英文 (a)")).expect("選單項目");
         let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*item] };
-        app.check("選單可改設定", shared().settings.get().default_chinese, false);
-        app.check("改預設模式不影響目前狀態", shared().is_chinese(), true);
-        shared().flip();
-        shared().set_switch(Switch::CapsToggle, true);
-        app.check("改回 Caps Lock 一定是中文", shared().is_chinese(), true);
+        app.check("選單可改設定", shared().settings.get().shift_lowercase, true);
 
         if let Ok(dir) = std::env::var("USHIAMY_SHOTS") {
             screenshots(mtm, &dir);

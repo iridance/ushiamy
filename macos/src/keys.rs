@@ -3,8 +3,6 @@
 use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags};
 use ushiamy_engine::Key;
 
-pub const LEFT_SHIFT: u16 = 56;
-pub const RIGHT_SHIFT: u16 = 60;
 pub const SPACE: u16 = 49;
 
 pub fn has_modifier(flags: Flags) -> bool {

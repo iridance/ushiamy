@@ -17,16 +17,11 @@ use objc2_input_method_kit::{IMKInputController, IMKServer, kIMKCommandMenuItemN
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 use ushiamy_engine::{Command, Outcome, PAGE, Session};
-
-/// 超過這個時間才放開的 Shift 不算「單按」
-const TAP: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub struct State {
     session: RefCell<Session>,
-    shift_tap: Cell<Option<Instant>>,
     /// 文件裡目前有我們的組字文字
     marked: Cell<bool>,
 }
@@ -65,13 +60,13 @@ define_class!(
 
         #[unsafe(method(recognizedEvents:))]
         fn recognized_events(&self, _client: Option<&AnyObject>) -> NSUInteger {
-            (NSEventMask::KeyDown | NSEventMask::FlagsChanged).0 as NSUInteger
+            NSEventMask::KeyDown.0 as NSUInteger
         }
 
         #[unsafe(method(handleEvent:client:))]
         fn handle_event(&self, event: Option<&NSEvent>, client: Option<&AnyObject>) -> bool {
             guard(|| match (event, client) {
-                (Some(event), Some(client)) => self.handle(event, client),
+                (Some(event), Some(client)) if event.r#type() == NSEventType::KeyDown => self.key_down(event, client),
                 _ => false,
             })
         }
@@ -121,50 +116,9 @@ define_class!(
 );
 
 impl Controller {
-    fn handle(&self, event: &NSEvent, client: &AnyObject) -> bool {
-        match event.r#type() {
-            NSEventType::FlagsChanged => {
-                self.flags_changed(event, client);
-                false
-            }
-            NSEventType::KeyDown => self.key_down(event, client),
-            _ => false,
-        }
-    }
-
-    fn flags_changed(&self, event: &NSEvent, client: &AnyObject) {
-        let (s, flags) = (shared(), event.modifierFlags());
-        let before = s.is_chinese();
-        let pressed = self.ivars().shift_tap.take();
-        if matches!(event.keyCode(), keys::LEFT_SHIFT | keys::RIGHT_SHIFT)
-            && !s.settings.get().caps_toggle
-            && !keys::has_modifier(flags)
-        {
-            if flags.contains(NSEventModifierFlags::Shift) {
-                self.ivars().shift_tap.set(Some(Instant::now()));
-            } else if pressed.is_some_and(|t| t.elapsed() < TAP) {
-                s.flip();
-            }
-        }
-        if s.is_chinese() != before {
-            self.mode_changed(client);
-        }
-    }
-
-    /// 切到英文時，已經打的字母當英文送出，不浪費。
-    fn mode_changed(&self, client: &AnyObject) {
-        let chinese = shared().is_chinese();
-        if !chinese && self.ivars().session.borrow().is_composing() {
-            let code = self.ivars().session.borrow_mut().take_code();
-            self.write(client, Some(&code));
-        }
-        self.notify(client, if chinese { shared().lang.get().glyph() } else { "英" });
-    }
-
     fn key_down(&self, event: &NSEvent, client: &AnyObject) -> bool {
-        self.ivars().shift_tap.set(None);
         let (s, flags) = (shared(), event.modifierFlags());
-        if keys::has_modifier(flags) || !s.is_chinese() {
+        if keys::has_modifier(flags) {
             return false;
         }
         if event.keyCode() == keys::SPACE
@@ -273,7 +227,7 @@ impl Controller {
         panel.show(mtm, model, caret, level as NSInteger);
     }
 
-    /// 在游標旁短暫顯示一個字（中、英、全、半）。
+    /// 在游標旁短暫顯示一個字（中、日、全、半等）。
     fn notify(&self, client: &AnyObject, text: &'static str) {
         thread_local!(static LATEST: Cell<u32> = const { Cell::new(0) });
         if self.ivars().session.borrow().is_composing() {
@@ -294,7 +248,6 @@ impl Controller {
 
     /// 放棄組字並清掉畫面上的字根。
     fn cancel(&self, client: Option<&AnyObject>) {
-        self.ivars().shift_tap.set(None);
         self.ivars().session.borrow_mut().reset();
         match client {
             Some(client) if self.ivars().marked.get() => self.write(client, None),
@@ -326,12 +279,6 @@ impl Controller {
     pub fn run(&self, action: Action) {
         let s = shared();
         match action {
-            Action::Toggle => {
-                s.flip();
-                if let Some(client) = self.client_object() {
-                    self.mode_changed(&client);
-                }
-            }
             Action::Lang(lang) => s.set_lang(lang),
             Action::FullWidth => s.full_width.set(!s.full_width.get()),
             Action::Set(switch, on) => s.set_switch(switch, on),

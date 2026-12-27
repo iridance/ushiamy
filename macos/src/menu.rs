@@ -15,7 +15,6 @@ const FONT_SIZES: [(&str, u32); 4] = [("小", 15), ("中", 18), ("大", 22), ("�
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
-    Toggle,
     Lang(Lang),
     FullWidth,
     Set(Switch, bool),
@@ -35,9 +34,8 @@ pub enum Item {
 pub fn items(s: &Shared) -> Vec<Item> {
     use Item::*;
     let set = s.settings.get();
-    let (current, chinese) = (s.lang.get(), s.is_chinese());
-    // Caps Lock 由系統切換到 ABC，這時本輸入法固定是中文，不需要自己的中英開關
-    let mut out = if set.caps_toggle { vec![] } else { vec![Pick("中文輸入", chinese, Action::Toggle), Separator] };
+    let current = s.lang.get();
+    let mut out = vec![];
     for lang in Lang::ALL {
         out.push(if files::exists(lang) {
             Pick(lang.label(), lang == current, Action::Lang(lang))
@@ -49,18 +47,6 @@ pub fn items(s: &Shared) -> Vec<Item> {
         Separator,
         Pick("全形（Shift+空白鍵）", s.full_width.get(), Action::FullWidth),
         Separator,
-        Header("中英切換熱鍵"),
-        Pick("Caps Lock（系統功能）", set.caps_toggle, Action::Set(Switch::CapsToggle, true)),
-        Pick("Shift", !set.caps_toggle, Action::Set(Switch::CapsToggle, false)),
-    ]);
-    if !set.caps_toggle {
-        out.extend([
-            Header("預設輸入模式"),
-            Pick("中文", set.default_chinese, Action::Set(Switch::DefaultChinese, true)),
-            Pick("英文", !set.default_chinese, Action::Set(Switch::DefaultChinese, false)),
-        ]);
-    }
-    out.extend([
         Header("Shift+字母輸出"),
         Pick("大寫英文 (A)", !set.shift_lowercase, Action::Set(Switch::ShiftLowercase, false)),
         Pick("小寫英文 (a)", set.shift_lowercase, Action::Set(Switch::ShiftLowercase, true)),
