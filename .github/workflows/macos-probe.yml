@@ -1,0 +1,55 @@
+# 暫時的診斷：有蝦米與鼠鬚管走同樣的啟用步驟，比較系統的反應。查完就刪除。
+name: macos-probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [Ushiamy, Squirrel]
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      APP: ${{ matrix.app }}
+    steps:
+      - run: |
+          set +e; mkdir shots; swvers=$(sw_vers -productVersion); echo "macOS $swvers"
+          state() {
+            echo "--- $1"
+            defaults read com.apple.HIToolbox AppleEnabledInputSources | grep -iE 'bundle|mode|name'
+            defaults read com.apple.inputsources
+          }
+          at() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >/dev/null; sleep 2; }
+          shot() { sleep 1; screencapture -x "shots/$APP-$1.png"; }
+          settings() { killall "System Settings"; sleep 2; open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"; sleep 6; }
+          state 安裝前
+          if [ $APP = Ushiamy ]; then
+            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n installer -D pkg; sudo installer -pkg pkg/Ushiamy.pkg -target /
+          else brew install --cask squirrel-app 2>&1 | grep installer; fi
+          codesign -dv "/Library/Input Methods/$APP.app" 2>&1 | grep -E 'Identifier|Signature|flags|Team'
+          state 安裝後
+          settings; shot 1; at 1019 617; shot 2; state 允許後
+          at 1262 559; shot 3; at 656 731; shot 4
+          osascript -e 'tell application "System Events" to keystroke "Chinese"'; shot 5
+          killall "System Settings" TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd
+          state 重啟輸入服務後
+          settings; shot 6; at 1262 559; shot 7
+          echo "--- 系統紀錄"
+          log show --last 6m --style compact --predicate "eventMessage CONTAINS[c] \"$APP\" AND NOT process IN {\"installd\",\"installer\",\"bash\",\"mds\",\"mds_stores\",\"package_script_service\"}" | cut -c1-330 | tail -90
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.app }}
+          path: shots/
