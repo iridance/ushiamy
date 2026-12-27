@@ -1,0 +1,8 @@
+# 用 llvm-mingw 交叉編譯，不需要 Visual Studio 或 Windows SDK。
+[target.x86_64-pc-windows-gnullvm]
+linker = "x86_64-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-gnullvm]
+linker = "i686-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static"]

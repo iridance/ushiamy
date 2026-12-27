@@ -1,0 +1,457 @@
+use ushiamy_shared::{CLSID_SERVICE, Settings, Switch, write};
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::path::Path;
+use std::rc::Rc;
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::TextServices::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows_core::{GUID, HRESULT, HSTRING, Interface, Result, implement, s, w};
+
+/// 見 tip 的 FLAG_DIRECT_KEYS
+const DIRECT_KEYS: u32 = 1 << 31;
+
+#[implement(ITfEditSession)]
+struct Read(ITfContext, Rc<RefCell<String>>);
+
+impl ITfEditSession_Impl for Read_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        unsafe {
+            let range = self.0.GetStart(ec)?;
+            range.ShiftEndToRange(ec, &self.0.GetEnd(ec)?, TF_ANCHOR_END)?;
+            let (mut buf, mut n) = ([0u16; 256], 0);
+            range.GetText(ec, 0, &mut buf, &mut n)?;
+            self.1.replace(String::from_utf16_lossy(&buf[..n as usize]));
+        }
+        Ok(())
+    }
+}
+
+struct Harness {
+    keys: ITfKeyEventSink,
+    context: ITfContext,
+    thread: ITfThreadMgrEx,
+    client: u32,
+    failed: usize,
+    done: usize,
+}
+
+impl Harness {
+    fn pump(&self) {
+        unsafe {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    /// 回傳按鍵是否被輸入法吃掉
+    fn press(&self, vk: VIRTUAL_KEY, shift: bool) -> bool {
+        unsafe {
+            let mut state = [0u8; 256];
+            state[VK_SHIFT.0 as usize] = if shift { 0x80 } else { 0 };
+            SetKeyboardState(&state).unwrap();
+            let wp = WPARAM(vk.0 as usize);
+            let down = LPARAM(1 | (MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) as isize) << 16);
+            let up = LPARAM(down.0 | 0xc000_0000u32 as i32 as isize);
+            let ate = self.keys.OnTestKeyDown(&self.context, wp, down).unwrap().as_bool()
+                && self.keys.OnKeyDown(&self.context, wp, down).unwrap().as_bool();
+            if self.keys.OnTestKeyUp(&self.context, wp, up).unwrap().as_bool() {
+                let _ = self.keys.OnKeyUp(&self.context, wp, up).unwrap();
+            }
+            self.pump();
+            ate
+        }
+    }
+
+    fn type_keys(&self, text: &str) {
+        for c in text.chars() {
+            let scan = unsafe { VkKeyScanW(c as u16) };
+            self.press(VIRTUAL_KEY(scan as u16 & 0xff), scan & 0x100 != 0);
+        }
+    }
+
+    fn text(&self) -> String {
+        let out = Rc::new(RefCell::new(String::new()));
+        let session: ITfEditSession = Read(self.context.clone(), out.clone()).into();
+        unsafe {
+            self.context.RequestEditSession(self.client, &session, TF_ES_SYNC | TF_ES_READ).unwrap().unwrap();
+        }
+        out.borrow().clone()
+    }
+
+    fn is_open(&self) -> bool {
+        unsafe {
+            let c = self.thread.cast::<ITfCompartmentMgr>().unwrap()
+                .GetCompartment(&GUID_COMPARTMENT_KEYBOARD_OPENCLOSE).unwrap();
+            i32::try_from(&c.GetValue().unwrap()).unwrap_or(0) != 0
+        }
+    }
+
+    fn check<T: PartialEq + std::fmt::Debug>(&mut self, name: &str, got: T, want: T) {
+        self.done += 1;
+        if got == want {
+            println!("ok    {name}");
+        } else {
+            self.failed += 1;
+            println!("FAIL  {name}：得到 {got:?}，預期 {want:?}");
+        }
+    }
+
+    /// 打字後比對「新增的」文字
+    fn types(&mut self, keys: &str, want: &str) {
+        let before = self.text();
+        self.type_keys(keys);
+        let after = self.text();
+        let added = after.strip_prefix(&before).unwrap_or(&after).to_string();
+        self.check(&format!("打 {keys:?}"), added, want.to_string());
+    }
+}
+
+fn candidates() -> Option<HWND> {
+    unsafe {
+        // 使用者可能正在用已安裝的版本打字，只能找本測試程式自己的視窗
+        let mut last = None;
+        while let Ok(hwnd) = FindWindowExW(None, last, w!("UshiamyCandidates"), None) {
+            let mut process = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut process));
+            if process == GetCurrentProcessId() && IsWindowVisible(hwnd).as_bool() {
+                return Some(hwnd);
+            }
+            last = Some(hwnd);
+        }
+        None
+    }
+}
+
+unsafe fn save(path: &Path, w: i32, h: i32, draw: impl FnOnce(HDC)) {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let header = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+        let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+        let old = SelectObject(dc, bitmap.into());
+        draw(dc);
+        let _ = GdiFlush();
+        let size = (w * h * 4) as usize;
+        let mut file = b"BM".to_vec();
+        file.extend((54 + size as u32).to_le_bytes());
+        file.extend([0; 4]);
+        file.extend(54u32.to_le_bytes());
+        file.extend(std::slice::from_raw_parts((&raw const header).cast::<u8>(), 40));
+        file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), size));
+        std::fs::write(path, file).unwrap();
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+    }
+}
+
+fn capture(out: &Path) {
+    let Some(hwnd) = candidates() else { return };
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(hwnd, &mut r).unwrap();
+        // PW_RENDERFULLCONTENT：才抓得到 Direct2D 內容
+        save(out, r.right - r.left, r.bottom - r.top, |dc| {
+            let _ = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2));
+        });
+    }
+}
+
+/// 等選單出現、讀出各項文字，再逐一送出按鍵
+fn drive_menu(thread: u32, keys: &[VIRTUAL_KEY], shot: Option<&Path>) -> Vec<String> {
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(120));
+    unsafe {
+        let find = || {
+            let mut found: Option<HWND> = None;
+            let mut next = None;
+            while let Ok(hwnd) = FindWindowExW(None, next, w!("#32768"), None) {
+                if GetWindowThreadProcessId(hwnd, None) == thread && IsWindowVisible(hwnd).as_bool() {
+                    found = Some(found.unwrap_or(hwnd));
+                }
+                next = Some(hwnd);
+            }
+            found
+        };
+        let mut hwnd = None;
+        for _ in 0..25 {
+            pause();
+            hwnd = find();
+            if hwnd.is_some() {
+                break;
+            }
+        }
+        let Some(hwnd) = hwnd else { return vec![] };
+        let menu = HMENU(SendMessageW(hwnd, 0x01e1, None, None).0 as *mut c_void); // MN_GETHMENU
+        let labels = (0..GetMenuItemCount(Some(menu)))
+            .map(|i| {
+                let mut buf = [0u16; 64];
+                let n = GetMenuStringW(menu, i as u32, Some(&mut buf), MF_BYPOSITION);
+                String::from_utf16_lossy(&buf[..n as usize])
+            })
+            .collect();
+        let (last, first) = keys.split_last().unwrap();
+        for k in first {
+            PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(k.0 as usize), LPARAM(1)).unwrap();
+            pause();
+        }
+        if let Some(path) = shot {
+            // 只截選單（含子選單）所在的範圍
+            let (mut r, mut next) = (RECT::default(), None);
+            while let Ok(m) = FindWindowExW(None, next, w!("#32768"), None) {
+                if GetWindowThreadProcessId(m, None) == thread && IsWindowVisible(m).as_bool() {
+                    let (mut one, old) = (RECT::default(), r);
+                    GetWindowRect(m, &mut one).unwrap();
+                    let _ = UnionRect(&mut r, &old, &one);
+                }
+                next = Some(m);
+            }
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let screen = GetDC(None);
+            save(path, w, h, |dc| {
+                let _ = BitBlt(dc, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY);
+            });
+            ReleaseDC(None, screen);
+        }
+        PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(last.0 as usize), LPARAM(1)).unwrap();
+        labels
+    }
+}
+
+unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(h, m, w, l) }
+}
+
+pub fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let (dll, out) = (HSTRING::from(&args[1]), Path::new(&args[2]));
+    // 把本程式的 HKCU 導向暫用機碼，測試改設定時不會動到使用者正在用的設定
+    let sandbox = w!("Software\\Ushiamy-e2e");
+    unsafe {
+        let mut key = HKEY::default();
+        RegCreateKeyW(HKEY_CURRENT_USER, sandbox, &mut key).ok().unwrap();
+        RegOverridePredefKey(HKEY_CURRENT_USER, Some(key)).ok().unwrap();
+    }
+    let failed = std::panic::catch_unwind(|| unsafe { run(&dll, out) }).unwrap_or(true);
+    unsafe {
+        let _ = RegOverridePredefKey(HKEY_CURRENT_USER, None);
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, sandbox);
+    }
+    std::process::exit(i32::from(failed));
+}
+
+unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+        for s in Switch::ALL {
+            write(s.name(), Settings::default().get(s).into()).unwrap();
+        }
+        write("FontSize", Settings::default().font_size).unwrap();
+        let module = LoadLibraryW(dll).expect("載入 DLL");
+        type GetClass = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
+        let get: GetClass = std::mem::transmute(GetProcAddress(module, s!("DllGetClassObject")).unwrap());
+        let mut raw = std::ptr::null_mut();
+        get(&CLSID_SERVICE, &IClassFactory::IID, &mut raw).unwrap();
+        let factory = IClassFactory::from_raw(raw);
+        let tip: ITfTextInputProcessorEx = factory.CreateInstance(None).unwrap();
+
+        let class = WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: w!("UshiamyE2E"), ..Default::default() };
+        RegisterClassW(&class);
+        let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, class.lpszClassName, w!("Ushiamy E2E"), WS_OVERLAPPEDWINDOW,
+            200, 200, 500, 300, None, None, None, None).unwrap();
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+
+        let thread: ITfThreadMgrEx = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).unwrap();
+        let mut client = 0;
+        thread.ActivateEx(&mut client, TF_TMAE_NOACTIVATETIP).unwrap();
+        let document = thread.CreateDocumentMgr().unwrap();
+        let (mut context, mut cookie) = (None, 0);
+        document.CreateContext(client, 0, None, &mut context, &mut cookie).unwrap();
+        let context = context.unwrap();
+        document.Push(&context).unwrap();
+        let _ = thread.AssociateFocus(hwnd, &document);
+        thread.SetFocus(&document).unwrap();
+
+        tip.ActivateEx(&thread.cast::<ITfThreadMgr>().unwrap(), client, DIRECT_KEYS).expect("ActivateEx");
+        let mut h = Harness { keys: tip.cast().unwrap(), context, thread, client, failed: 0, done: 0 };
+        h.pump();
+
+        h.check("預設為中文", h.is_open(), true);
+        h.types("oek ", "嘸");
+        h.types("cofu ", "蝦");
+        h.types("mhu1", "睛");
+        h.types("mhuv ", "睛");
+        h.types("mhu, ", "精，");
+        h.types("hello\n", "hello");
+        h.types("internationalization\n", "internationalization");
+        h.types("cofu\x1b", "");
+        h.types(",,ctcofu ", "虾");
+        h.types(",,jfqo ", "畑");
+        h.types(",,t", "");
+
+        let tables = Path::new(&dll.to_string()).parent().unwrap().parent().unwrap().join("tables");
+        let (table, hidden) = (tables.join("japanese.ushiamy"), tables.join("hidden"));
+        std::fs::rename(&table, &hidden).unwrap();
+        h.types(",,joek ", "嘸"); // 沒有日文字根表：留在繁體
+        std::fs::rename(&hidden, &table).unwrap();
+
+        h.types("'mnfo\x1b", "");
+        h.types("';vu8\n", "ㄒㄧㄚ");
+        write("ShowPhonetics", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        for (keys, shot) in [("'mnfo ", "homophones.bmp"), ("';vu8 ", "phonetic.bmp")] {
+            h.type_keys(keys);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            h.pump();
+            h.check("列出同音字", candidates().is_some(), true);
+            capture(&out.join(shot));
+            let before = h.text();
+            h.type_keys(" ");
+            h.check("送出一個同音字", h.text() != before && candidates().is_none(), true);
+        }
+        write("ShowPhonetics", 0).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+
+        h.type_keys("yneu");
+        h.check("候選窗出現", candidates().is_some(), true);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        h.pump();
+        capture(&out.join("candidates.bmp"));
+        h.type_keys("\x1b");
+        h.check("候選窗消失", candidates().is_none(), true);
+        h.type_keys("feba");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        h.pump();
+        capture(&out.join("hint.bmp"));
+        if let Some(w) = candidates() {
+            let before = h.text();
+            SendMessageW(w, WM_LBUTTONUP, None, Some(LPARAM(12 << 16 | 12)));
+            h.pump();
+            let after = h.text();
+            h.check("滑鼠點選", after.ends_with('對') && after.len() < before.len() + 3, true);
+        }
+
+        h.check("預設熱鍵為 Caps Lock", h.press(VK_CAPITAL, false) && !h.is_open(), true);
+        h.press(VK_SHIFT, true);
+        h.check("預設不用 Shift 切換", h.is_open(), false);
+        write("CapsToggle", 0).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+
+        h.press(VK_SHIFT, true);
+        h.check("改選 Shift 後可切換", h.is_open(), true);
+        h.press(VK_SHIFT, true);
+        h.check("Shift 切到英文", h.is_open(), false);
+        h.check("英文模式不吃鍵", h.press(VK_A, false), false);
+        h.press(VK_SHIFT, true);
+        h.check("Shift 切回中文", h.is_open(), true);
+
+        h.check("選 Shift 時不攔截 Caps", h.press(VK_CAPITAL, false), false);
+        write("CapsToggle", 1).unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.check("選 Caps 後被攔截", h.press(VK_CAPITAL, false), true);
+        h.check("Caps 切到英文", h.is_open(), false);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        h.press(VK_CAPITAL, false);
+        h.check("Caps 切回中文", h.is_open(), true);
+        h.press(VK_SHIFT, true);
+        h.check("選 Caps 時 Shift 不切換", h.is_open(), true);
+        h.type_keys("ab");
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let before = h.text();
+        h.press(VK_CAPITAL, false);
+        h.check("組字中切英文保留字母", h.text(), before);
+        h.check("候選窗已關閉", candidates().is_none(), true);
+
+        // 工作列圖示
+        if let Ok(item) = h.thread.cast::<ITfLangBarItemMgr>().and_then(|m| m.GetItem(&GUID_LBI_INPUTMODE)) {
+            let button: ITfLangBarItemButton = item.cast().unwrap();
+            for open in [false, true] {
+                if h.is_open() != open {
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                    h.press(VK_CAPITAL, false);
+                }
+                let icon = button.GetIcon().unwrap();
+                let mut info = ICONINFO::default();
+                GetIconInfo(icon, &mut info).unwrap();
+                let mut b = BITMAP::default();
+                GetObjectW(info.hbmColor.into(), size_of::<BITMAP>() as i32, Some((&raw mut b).cast()));
+                println!("圖示 {}x{}", b.bmWidth, b.bmHeight);
+                save(&out.join(format!("icon-{open}.bmp")), b.bmWidth, b.bmHeight, |dc| {
+                    let area = RECT { left: 0, top: 0, right: b.bmWidth, bottom: b.bmHeight };
+                    FillRect(dc, &area, CreateSolidBrush(COLORREF(0x707070)));
+                    DrawIconEx(dc, 0, 0, icon, b.bmWidth, b.bmHeight, 0, None, DI_NORMAL).unwrap();
+                });
+            }
+        } else {
+            println!("skip  取不到語言列按鈕");
+        }
+
+        // 右鍵選單：另一個執行緒負責截圖並用鍵盤操作
+        if let Ok(item) = h.thread.cast::<ITfLangBarItemMgr>().and_then(|m| m.GetItem(&GUID_LBI_INPUTMODE)) {
+            let button: ITfLangBarItemButton = item.cast().unwrap();
+            let menu = |keys: Vec<VIRTUAL_KEY>, shot: Option<std::path::PathBuf>| {
+                let main = GetCurrentThreadId();
+                let robot = std::thread::spawn(move || drive_menu(main, &keys, shot.as_deref()));
+                let area = RECT::default();
+                // 選單開在滑鼠的另一側，否則滑過選單的游標會搶走鍵盤選取
+                let mut mouse = POINT::default();
+                let _ = GetCursorPos(&mut mouse);
+                let half = GetSystemMetrics(SM_CXSCREEN) / 2;
+                let x = if mouse.x < half { half + 100 } else { 40 };
+                button.OnClick(TF_LBI_CLK_RIGHT, POINT { x, y: 900 }, &area).unwrap();
+                robot.join().unwrap()
+            };
+            let (down, right, enter) = (VK_DOWN, VK_RIGHT, VK_RETURN);
+            let labels = menu(vec![down, down, down, down, enter], Some(out.join("menu.bmp")));
+            println!("選單：{labels:?}");
+            h.check("選單有開啟", labels.len(), 12);
+            h.types("fqo ", "畑");
+            menu(vec![down, enter], None);
+            h.types("oek ", "嘸");
+            // 第 6 項：中英切換熱鍵 → Caps Lock（目前為開）
+            menu(vec![down, down, down, down, down, down, right, down, enter], Some(out.join("submenu.bmp")));
+            h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
+            // 第 7 項：預設輸入模式 → 英文
+            menu(vec![down, down, down, down, down, down, down, right, down, enter], None);
+            h.check("選單改預設英文", Settings::load().default_chinese, false);
+            // 第 8 項：Shift+字母輸出 → 小寫
+            h.check("Shift+字母預設放行（大寫）", h.press(VK_A, true), false);
+            h.types("cofuA", "蝦A");
+            menu(vec![down, down, down, down, down, down, down, down, right, down, enter], None);
+            h.types("AB", "ab");
+            h.types("cofuA", "蝦a");
+            // 第 9 項：候選字大小 → 大
+            menu(vec![down, down, down, down, down, down, down, down, down, right, down, down, enter], None);
+            h.check("選單改字體大小", Settings::load().font_size, 22);
+            // 第 10 項：提示字碼 → 注音（簡碼不受影響）
+            menu(vec![down, down, down, down, down, down, down, down, down, down, right, down, enter],
+                Some(out.join("hints-menu.bmp")));
+            let s = Settings::load();
+            h.check("提示可多選", (s.show_hints, s.show_phonetics), (true, true));
+            menu(vec![VK_ESCAPE], None);
+            h.check("按 Esc 不改設定", Settings::load().font_size, 22);
+        }
+
+        write("DefaultChinese", 0).unwrap();
+        tip.Deactivate().unwrap();
+        tip.ActivateEx(&h.thread.cast::<ITfThreadMgr>().unwrap(), client, DIRECT_KEYS).unwrap();
+        h.check("可設定預設英文", h.is_open(), false);
+        tip.Deactivate().unwrap();
+        h.pump();
+        println!("{} 項，{} 項失敗", h.done, h.failed);
+        h.failed > 0
+    }
+}

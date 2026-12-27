@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["engine", "shared", "tip", "setup", "e2e"]
+default-members = ["engine"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+ushiamy-engine = { path = "engine" }
+ushiamy-shared = { path = "shared" }
+windows = "0.62.2"
+windows-core = "0.62.2"
+windows-numerics = "0.3.1"
+
+# 不用 panic=abort：DLL 會載入每個程式，panic 必須能在邊界被攔下，不能拖垮宿主。
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+strip = true

@@ -1,0 +1,4 @@
+[package]
+name = "ushiamy-engine"
+version.workspace = true
+edition.workspace = true

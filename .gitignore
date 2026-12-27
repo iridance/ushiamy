@@ -1,0 +1,7 @@
+/target
+/dist
+# 字根表有版權，絕不進版本庫
+*.tab
+*.cin
+*.ushiamy
+__pycache__/
