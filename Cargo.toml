@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["engine", "shared", "windows/tip", "windows/setup", "windows/e2e", "macos"]
-default-members = ["engine"]
+# `cargo test` 只跑任何平台都能測的：引擎，以及安裝程式的參數解析
+default-members = ["engine", "windows/setup"]
 
 [workspace.package]
 version = "0.1.6"

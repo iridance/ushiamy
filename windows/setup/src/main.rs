@@ -1,6 +1,8 @@
 //! 安裝／移除／匯入字根表／改設定。
 #[cfg(windows)]
 mod app;
+#[cfg(any(windows, test))]
+mod args;
 #[cfg(windows)]
 mod pick;
 #[cfg(windows)]
