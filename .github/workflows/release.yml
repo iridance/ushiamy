@@ -62,6 +62,7 @@ jobs:
           if (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy") { throw '不該有字根表' }
           # 舊版的自訂詞要搬到新位置，而且市集 App 讀得到
           $words = "$env:USERPROFILE\.ushiamy\words\user.txt"
+          [void](New-Item -ItemType Directory -Force "$env:APPDATA\Ushiamy")
           Add-Content "$env:APPDATA\Ushiamy\user.txt" 'zz 自訂' -Encoding utf8
           Run install --silent --cin test.cin
           if ((Get-Content $words -Encoding utf8) -notcontains 'zz 自訂') { throw '沒有搬移自訂詞' }
