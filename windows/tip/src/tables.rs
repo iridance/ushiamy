@@ -1,7 +1,8 @@
 //! 字根表載入。每種模式第一次用到時才讀檔，每個執行緒各一份。
 
+use ushiamy_engine::source::read_user_file;
 use ushiamy_engine::{Lang, PHONETICS_FILE, Table};
-use ushiamy_shared::SETUP;
+use ushiamy_shared::{SETUP, Words};
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
@@ -32,6 +33,11 @@ pub fn has_phonetics() -> bool {
     directory().is_some_and(|d| d.join(PHONETICS_FILE).exists())
 }
 
-pub fn load(lang: Lang) -> Rc<Table> {
-    Rc::new(directory().map(|dir| Table::load(&dir, lang)).unwrap_or_default())
+/// 載入字根表，並加入目前使用者的自訂詞。
+pub fn load(lang: Lang, words: Option<&Words>) -> Rc<Table> {
+    let mut table = directory().map(|dir| Table::load(&dir, lang)).unwrap_or_default();
+    if let Some(words) = words {
+        table.add_user(&read_user_file(&words.path));
+    }
+    Rc::new(table)
 }

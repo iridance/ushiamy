@@ -5,6 +5,8 @@
 mod mac;
 #[cfg(windows)]
 mod registry;
+#[cfg(windows)]
+mod words;
 
 #[cfg(target_os = "macos")]
 use mac::reader;
@@ -14,6 +16,8 @@ pub use mac::write;
 use registry::reader;
 #[cfg(windows)]
 pub use registry::*;
+#[cfg(windows)]
+pub use words::*;
 
 pub const NAME: &str = "有蝦米";
 

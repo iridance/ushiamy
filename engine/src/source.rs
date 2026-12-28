@@ -15,7 +15,8 @@ pub struct Compiled {
 impl Compiled {
     fn add(&mut self, lang: Lang, mut table: Builder, user: &str) {
         let (n, bad) = import::read_user(user, &mut table);
-        self.report.push(format!("{}：{} 筆（含自訂詞 {n} 筆）", lang.label(), table.len()));
+        let words = if user.is_empty() { String::new() } else { format!("（含自訂詞 {n} 筆）") };
+        self.report.push(format!("{}：{} 筆{words}", lang.label(), table.len()));
         if !bad.is_empty() && lang == Lang::Traditional {
             self.report.push(format!("  user.txt 這些行無法使用，已略過：{bad:?}"));
         }
@@ -58,7 +59,8 @@ pub fn read_user_file(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
-/// 只有繁體模式。`beside`：到這些檔案的旁邊找讀音資料。
+/// 只有繁體模式。`user`：要編進字根表的自訂詞，載入時才用 `Table::add_user` 加入的平台給空字串。
+/// `beside`：到這些檔案的旁邊找讀音資料。
 pub fn compile_cin(path: &Path, user: &str, beside: &[PathBuf]) -> Result<Compiled, String> {
     let mut table = Builder::default();
     if import::read_cin(&read_text(path)?, &mut table) == 0 {

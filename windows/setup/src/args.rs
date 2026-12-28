@@ -3,9 +3,8 @@
 use std::path::{Path, PathBuf};
 
 const SILENT: [&str; 4] = ["--silent", "--quiet", "/S", "/quiet"];
-// 以下三個只供重新啟動提權的自己時使用
+// 以下兩個只供重新啟動提權的自己時使用
 const ELEVATED: &str = "--elevated";
-const DICT: &str = "--dict";
 /// 這次安裝不匯入字根表
 const NO_TABLES: &str = "--no-tables";
 
@@ -96,13 +95,13 @@ impl Plan {
     }
 
     /// 重新啟動提權的自己時用的命令列，`parse` 會還原成 `Request::Elevated`。
-    pub fn command_line(&self, dict: &Path) -> String {
+    pub fn command_line(&self) -> String {
         let name = match self {
             Plan::Install(_) => "install",
             Plan::Import(_) => "import",
             Plan::Uninstall => "uninstall",
         };
-        let mut out = vec![name.to_string(), ELEVATED.into(), DICT.into(), dict.to_string_lossy().into_owned()];
+        let mut out = vec![name.to_string(), ELEVATED.into()];
         if *self == Plan::Install(None) {
             out.push(NO_TABLES.into());
         }
@@ -126,20 +125,13 @@ pub enum Request {
     Elevated(Plan),
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Cli {
-    pub request: Request,
-    /// 自訂詞的位置。提權後可能是另一個帳號，所以要由原本的程式告知
-    pub dict: Option<PathBuf>,
-}
-
 pub fn is_silent(arg: &str) -> bool {
     SILENT.iter().any(|s| arg.eq_ignore_ascii_case(s))
 }
 
-pub fn parse(args: &[String]) -> Result<Cli, String> {
+pub fn parse(args: &[String]) -> Result<Request, String> {
     let (mut silent, mut elevated, mut no_tables) = (false, false, false);
-    let (mut dict, mut choice) = (None, None);
+    let mut choice = None;
     let mut words: Vec<&str> = vec![];
     let mut rest = args.iter().map(String::as_str);
     while let Some(arg) = rest.next() {
@@ -158,10 +150,6 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
             }
             NO_TABLES => {
                 no_tables = true;
-                continue;
-            }
-            DICT => {
-                dict = Some(path()?.to_path_buf());
                 continue;
             }
             "--help" | "-h" | "/?" => {
@@ -208,14 +196,13 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
     if choice.is_some() {
         return Err(format!("{} 不能指定字根表", words[0]));
     }
-    let request = if elevated {
-        Request::Elevated(plan(command, no_tables)?)
+    if elevated {
+        Ok(Request::Elevated(plan(command, no_tables)?))
     } else if no_tables {
-        return Err(unknown(NO_TABLES));
+        Err(unknown(NO_TABLES))
     } else {
-        Request::User { command, silent }
-    };
-    Ok(Cli { request, dict })
+        Ok(Request::User { command, silent })
+    }
 }
 
 fn plan(command: Command, no_tables: bool) -> Result<Plan, String> {
@@ -242,13 +229,13 @@ fn unknown(arg: &str) -> String {
 mod tests {
     use super::*;
 
-    fn cli(line: &[&str]) -> Result<Cli, String> {
+    fn cli(line: &[&str]) -> Result<Request, String> {
         parse(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
 
     /// 一般執行時的 (指令, 是否無聲)
     fn user(line: &[&str]) -> (Command, bool) {
-        match cli(line).unwrap().request {
+        match cli(line).unwrap() {
             Request::User { command, silent } => (command, silent),
             other => panic!("{other:?}"),
         }
@@ -271,8 +258,8 @@ mod tests {
             assert_eq!(user(&["uninstall", flag]), (Command::Run(Job::Uninstall), true));
             assert_eq!(user(&[flag, "uninstall"]), (Command::Run(Job::Uninstall), true));
         }
-        // 輸入法選單用到的
         assert_eq!(user(&["import", "--last"]).0, Command::Run(Job::Import(Some(Choice::Last))));
+        // 輸入法選單用到的
         assert_eq!(user(&["import", "--pick"]).0, Command::Run(Job::Import(Some(Choice::Pick))));
         assert_eq!(user(&["edit"]).0, Command::Edit);
         assert_eq!(user(&["learned"]).0, Command::Learned);
@@ -366,7 +353,6 @@ mod tests {
 
     #[test]
     fn elevated_command_line_round_trips() {
-        let dict = Path::new(r"C:\Users\王 小明\AppData\Roaming\Ushiamy\user.txt");
         for plan in [
             Plan::Install(None),
             Plan::Install(Some(Source::Official)),
@@ -376,8 +362,8 @@ mod tests {
             Plan::Import(tab(r"D:\")),
             Plan::Uninstall,
         ] {
-            let args = split(&plan.command_line(dict));
-            assert_eq!(parse(&args), Ok(Cli { request: Request::Elevated(plan), dict: Some(dict.into()) }));
+            let args = split(&plan.command_line());
+            assert_eq!(parse(&args), Ok(Request::Elevated(plan)));
         }
     }
 }

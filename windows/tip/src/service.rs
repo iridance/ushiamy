@@ -9,7 +9,7 @@ use crate::learning::{Learning, is_private};
 use crate::window::{CandidateWindow, Model, Row, wide};
 use crate::{attribute, guard, keys, tables};
 use ushiamy_engine::{Command, Key, Lang, Outcome, Session, Table};
-use ushiamy_shared::{GUID_DISPLAY_ATTRIBUTE, Settings, Switch};
+use ushiamy_shared::{GUID_DISPLAY_ATTRIBUTE, Settings, Switch, Words};
 use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
@@ -45,6 +45,8 @@ pub struct Service {
     hints: Cell<bool>,
     lang: Cell<Lang>,
     table: RefCell<Rc<Table>>,
+    /// 載入時用的自訂詞檔，用來判斷有沒有改過
+    words: RefCell<Option<Words>>,
     session: RefCell<Session>,
     learning: Learning,
     /// 目前組字所在的 context 與 composition
@@ -100,6 +102,7 @@ impl Service {
             hints: Cell::new(true),
             lang: Cell::default(),
             table: RefCell::default(),
+            words: RefCell::default(),
             session: RefCell::default(),
             learning: Learning::new(),
             context: RefCell::default(),
@@ -145,13 +148,21 @@ impl Service {
 
     pub fn set_lang(&self, lang: Lang) {
         // 沒匯入該模式的字根表就維持原狀，否則連切回來的 `,,T` 都打不出來
-        let table = tables::load(lang);
+        self.load_table(lang);
+        self.set_open(true);
+        self.refresh_button();
+    }
+
+    /// 載入字根表與自訂詞；沒有這個模式的字根表時維持原狀。
+    fn load_table(&self, lang: Lang) {
+        // 先記下版本再讀：讀的時候剛好存檔，下次會再載入
+        let words = Words::find();
+        let table = tables::load(lang, words.as_ref());
+        self.words.replace(words);
         if !table.is_empty() {
             self.lang.set(lang);
             self.table.replace(table);
         }
-        self.set_open(true);
-        self.refresh_button();
     }
 
     /// 改設定並存檔。市集 App 內寫不進登錄檔，這時只在該程式內生效。
@@ -195,6 +206,10 @@ impl Service {
         self.settings.set(new);
         if !new.learn {
             self.learning.discard();
+        }
+        // 自訂詞改過就重新載入，不必由使用者套用
+        if *self.words.borrow() != Words::find() {
+            self.load_table(self.lang.get());
         }
         self.load_learned();
     }
@@ -579,7 +594,7 @@ impl Service_Impl {
         self.settings.set(settings);
         self.hints.set(settings.show_hints);
         self.load_learned();
-        self.table.replace(tables::load(self.lang.get()));
+        self.load_table(self.lang.get());
         unsafe {
             let me: ITfKeyEventSink = self.to_interface();
             if flags & FLAG_DIRECT_KEYS == 0 {

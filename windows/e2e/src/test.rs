@@ -293,6 +293,11 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
         let home = Path::new(&dll.to_string()).with_extension("home");
         let _ = std::fs::remove_dir_all(&home);
         std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("APPDATA", home.join("AppData"));
+        // 舊版位置的自訂詞，啟用時就要讀得到
+        let old_words = home.join("AppData").join("Ushiamy").join("user.txt");
+        std::fs::create_dir_all(old_words.parent().unwrap()).unwrap();
+        std::fs::write(&old_words, "zzzzz 舊位置\r\n").unwrap();
         for s in Switch::ALL {
             write(s.name(), Settings::default().get(s).into()).unwrap();
         }
@@ -341,6 +346,27 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
         std::fs::rename(&table, &hidden).unwrap();
         h.types(",,joek ", "嘸"); // 沒有日文字根表：留在繁體
         std::fs::rename(&hidden, &table).unwrap();
+
+        // 自訂詞：各使用者自己的檔案，存檔後切換視窗就生效
+        for lang in [Lang::Traditional, Lang::Japanese] {
+            assert!(Table::load(&tables, lang).exact("zzzzz").is_empty(), "要用官方沒有的字碼");
+        }
+        h.types("zzzzz ", "舊位置");
+        let words = ushiamy_shared::prepare_words().unwrap();
+        assert!(words.starts_with(&home));
+        h.check("舊的自訂詞搬到新位置", std::fs::read(&words).unwrap() == std::fs::read(&old_words).unwrap(), true);
+        std::fs::write(&words, "zzzzz 新的自訂詞\r\noek 嘸\r\n").unwrap();
+        h.types("zzzzz ", "舊位置");
+        h.keys.OnSetFocus(true).unwrap();
+        h.types("zzzzz ", "新的自訂詞");
+        h.types(",,jzzzzz ", "新的自訂詞");
+        h.types(",,t", "");
+        std::fs::write(&words, "").unwrap();
+        h.keys.OnSetFocus(true).unwrap();
+        h.type_keys("zzzzz ");
+        h.check("刪掉的自訂詞不再出現", h.text().ends_with("新的自訂詞"), true);
+        h.type_keys("\x1b");
+        h.types("oek ", "嘸");
 
         h.types("'mnfo\x1b", "");
         h.types("';vu8\n", "ㄒㄧㄚ");
@@ -571,7 +597,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             // 切換模式：第 4 項 → 日文
             let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
-            h.check("選單有開啟", labels.len(), 17);
+            h.check("選單有開啟", labels.len(), 16);
             h.types("fqo ", "畑");
             h.types(",,t", "");
             h.types("oek ", "嘸");
@@ -581,7 +607,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             menu([vec![down; 6], vec![right, down, enter]].concat(), Some(shot.clone()));
             h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
             h.check("選單跟隨系統深色", brightness(&shot) < 128, true);
-            // 設定程式：第 13 項套用自訂詞
+            // 設定程式：第 13 項匯入字根表
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
             let _ = std::fs::remove_file(&record);
             menu([vec![down; 13], vec![enter]].concat(), None);
@@ -589,7 +615,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 std::fs::read_to_string(&record).ok().filter(|s| !s.is_empty())
             });
-            h.check("選單執行設定程式", ran.as_deref(), Some("import --last"));
+            h.check("選單執行設定程式", ran.as_deref(), Some("import --pick"));
             // 第 11 項的子選單：檢視學到的詞，要先把剛打的存檔
             write("Learn", 1).unwrap();
             h.keys.OnSetFocus(true).unwrap();

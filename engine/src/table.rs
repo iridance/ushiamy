@@ -73,6 +73,25 @@ impl Table {
         table
     }
 
+    /// 加入自訂詞，排在同字碼的原有字後面；已經有的不重複加。
+    /// 沒有字根表時不加，否則會變成只打得出自訂詞。
+    pub fn add_user(&mut self, text: &str) {
+        if self.is_empty() {
+            return;
+        }
+        let mut user = Builder::default();
+        crate::import::read_user(text, &mut user);
+        let mut added = vec![];
+        for (key, text) in user.items {
+            if !self.range(key, key + 1).iter().any(|e| self.text(e.1).as_ref() == Some(&text)) {
+                // 重複的已由 Builder 濾掉，所以最後再一次排序就好
+                added.push((key, store(&text, &mut self.pool)));
+            }
+        }
+        self.entries.append(&mut added);
+        self.entries.sort_by_key(|e| e.0); // 穩定排序，保留候選順序
+    }
+
     /// 把這張表打得出來的字排到前面（例如打繁出簡時簡體字優先），其餘順序不變。
     pub fn typeable_first(&self, chars: Vec<char>) -> Vec<char> {
         let known: HashSet<u32> = self.entries.iter().map(|e| e.1).collect();
@@ -213,6 +232,18 @@ fn glob(pattern: &[char], s: &[char]) -> bool {
     }
 }
 
+/// 轉成表裡的 value；詞組會寫進字串池。
+fn store(text: &str, pool: &mut Vec<u8>) -> u32 {
+    let mut chars = text.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        return c as u32;
+    }
+    let at = pool.len() as u32;
+    pool.extend((text.len() as u16).to_le_bytes());
+    pool.extend(text.as_bytes());
+    at | POOLED
+}
+
 /// 收集字碼並輸出成檔案。同字碼先加入者排前面。
 #[derive(Default)]
 pub struct Builder {
@@ -250,18 +281,8 @@ impl Builder {
         let mut pool: Vec<u8> = vec![];
         let mut body = Vec::with_capacity(self.items.len() * 8);
         for (key, text) in &self.items {
-            let mut chars = text.chars();
-            let value = match (chars.next(), chars.next()) {
-                (Some(c), None) => c as u32,
-                _ => {
-                    let at = pool.len() as u32;
-                    pool.extend((text.len() as u16).to_le_bytes());
-                    pool.extend(text.as_bytes());
-                    at | POOLED
-                }
-            };
             body.extend(key.to_le_bytes());
-            body.extend(value.to_le_bytes());
+            body.extend(store(text, &mut pool).to_le_bytes());
         }
         let mut out = MAGIC.to_vec();
         out.extend((self.items.len() as u32).to_le_bytes());

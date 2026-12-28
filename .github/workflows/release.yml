@@ -60,7 +60,14 @@ jobs:
           # 沒有字根表也要能安裝，之後再匯入
           Run install --silent
           if (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy") { throw '不該有字根表' }
+          # 舊版的自訂詞要搬到新位置，而且市集 App 讀得到
+          $words = "$env:USERPROFILE\.ushiamy\words\user.txt"
+          [void](New-Item -ItemType Directory -Force "$env:APPDATA\Ushiamy")
+          Add-Content "$env:APPDATA\Ushiamy\user.txt" 'zz 自訂' -Encoding utf8
           Run install --silent --cin test.cin
+          if ((Get-Content $words -Encoding utf8) -notcontains 'zz 自訂') { throw '沒有搬移自訂詞' }
+          $readers = (Get-Acl $words).Access | Where-Object { $_.FileSystemRights -match 'Read' } | ForEach-Object { "$($_.IdentityReference)" }
+          if (-not ($readers -match 'ALL APPLICATION PACKAGES')) { throw "市集 App 讀不到自訂詞：$readers" }
           Run status
 
           # 右下角看得到輸入法不代表加入了語言清單，兩者要分開檢查
@@ -83,12 +90,11 @@ jobs:
             if (-not $info.ProductVersion -or $info.ProductVersion -ne $setup.ProductVersion) { throw '產品版本不一致' }
           }
           if (-not (Test-Path "$env:ProgramFiles\Ushiamy\tables\trad.ushiamy")) { throw '沒有字根表' }
-          # 輸入法選單的「套用自訂詞」：用安裝目錄裡的設定程式，沿用上次的字根表
+          # 用安裝目錄裡的設定程式重新匯入，沿用上次的字根表；字根表共用，自訂詞只列在摘要
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          Add-Content "$env:APPDATA\Ushiamy\user.txt" 'zz 自訂' -Encoding utf8
           $out = & (Join-Path (Split-Path $dll) UshiamySetup.exe) import --last --silent | Out-String
           $out
-          if ($LASTEXITCODE -or $out -notmatch '含自訂詞 1 筆') { throw '沒有套用自訂詞' }
+          if ($LASTEXITCODE -or $out -notmatch '自訂詞：1 筆') { throw '沒有讀到自訂詞' }
           $create = "[void][Activator]::CreateInstance([Type]::GetTypeFromCLSID('$clsid')); 'DLL 可載入'"
           foreach ($dir in 'System32', 'SysWOW64') {
             & "$env:windir\$dir\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command $create

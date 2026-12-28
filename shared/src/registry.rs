@@ -22,7 +22,7 @@ pub const LANGID: u16 = 0x0404;
 /// 安裝時和 DLL 放在同一個目錄的設定程式
 pub const SETUP: &str = "UshiamySetup.exe";
 
-fn data_dir() -> Option<PathBuf> {
+pub(crate) fn data_dir() -> Option<PathBuf> {
     let base = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty())?;
     Some(PathBuf::from(base).join(".ushiamy"))
 }
