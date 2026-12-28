@@ -124,7 +124,7 @@ Rust 版本與編譯目標寫在 `rust-toolchain.toml`，第一次執行 `cargo`
 在 Linux／WSL 交叉編譯，不需要 Visual Studio：
 
     # llvm-mingw（ucrt）解壓到 ~/.local/opt/llvm-mingw，或設定 LLVM_MINGW
-    cargo test          # 引擎測試，任何平台都能跑
+    cargo test          # 引擎與安裝程式參數的測試，任何平台都能跑
     ./windows/build.sh  # 產生 dist/UshiamySetup.exe
     ./windows/test.sh   # 從 WSL 在 Windows 上做端對端測試
 
