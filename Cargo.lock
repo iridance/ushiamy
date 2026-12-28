@@ -265,7 +265,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "ushiamy-e2e"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",
@@ -275,11 +275,11 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-engine"
-version = "0.1.6"
+version = "0.2.0"
 
 [[package]]
 name = "ushiamy-mac"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "block2",
  "objc2",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-setup"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-shared"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "objc2-foundation",
  "windows",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-tip"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",
