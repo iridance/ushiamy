@@ -2,7 +2,8 @@ use crate::args::{self, Choice, Command, Job, Plan, Request, Source};
 use crate::{pick, register, running, ui};
 use ushiamy_engine::learn::{self, Learned};
 use ushiamy_engine::source::{self, Compiled};
-use ushiamy_shared::{NAME, SETUP, Settings, Switch, learn_dir};
+use ushiamy_engine::{Builder, import};
+use ushiamy_shared::{NAME, SETUP, Settings, Switch, Words, learn_dir, prepare_words};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -23,7 +24,7 @@ static DLL_X86: &[u8] = include_bytes!(env!("USHIAMY_DLL_X86"));
 const HELP: &str = "\
 用法：
   ushiamy-setup install [字根表]                     安裝或更新
-  ushiamy-setup import  [字根表]                     只重新匯入字根表與自訂詞
+  ushiamy-setup import  [字根表]                     只重新匯入字根表
   ushiamy-setup edit                                 編輯自訂詞
   ushiamy-setup learned                              檢視自動完成學到的詞（加上 --silent 直接印出）
   ushiamy-setup exclude                              編輯不要建議的詞
@@ -45,7 +46,8 @@ install、import、uninstall 會顯示視窗；加上 --silent（或 /S）則不
   --pick         一律跳出視窗選檔
   --last         和上次匯入時相同的檔案
 
-自訂詞：%APPDATA%\\Ushiamy\\user.txt，每行「字碼 空白 字詞」。";
+自訂詞：%USERPROFILE%\\.ushiamy\\words\\user.txt，每行「字碼 空白 字詞」，存檔後切換視窗就會生效。
+每個使用者各自一份；用 check 可以檢查有沒有寫錯的行。";
 
 const IMPORT_LATER: &str = "還沒有字根表，匯入後才能打字。也可以之後在右下角的「中／英」圖示按右鍵，選「匯入字根表」。";
 const CANCELLED: &str = "沒有選擇字根表，已取消";
@@ -55,8 +57,8 @@ const NOT_LISTED: &str = "輸入法已經安裝，但無法自動加入語言清
 pub fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let (result, window) = match args::parse(&args) {
-        Ok(cli) => {
-            let (window, child) = match &cli.request {
+        Ok(request) => {
+            let (window, child) = match &request {
                 Request::User { command, silent } => (!silent && command.has_window(), false),
                 Request::Elevated(_) => (false, true),
             };
@@ -65,7 +67,7 @@ pub fn main() {
             } else {
                 use_utf8_console();
             }
-            (run(cli, window), window)
+            (run(request, window), window)
         }
         Err(e) => {
             use_utf8_console();
@@ -113,26 +115,22 @@ fn close_own_console() {
 }
 
 /// 使用者取消時回傳 false。
-fn run(cli: args::Cli, window: bool) -> Res<bool> {
-    let dict = match cli.dict {
-        Some(path) => path,
-        None => PathBuf::from(env::var_os("APPDATA").ok_or("找不到 APPDATA")?).join("Ushiamy\\user.txt"),
-    };
-    let (command, quiet) = match cli.request {
+fn run(request: Request, window: bool) -> Res<bool> {
+    let (command, quiet) = match request {
         Request::Elevated(_) if !is_elevated() => {
             return Err("沒有取得系統管理員權限".into()); // 避免無限重新啟動自己
         }
-        Request::Elevated(plan) => return privileged(&plan, &dict).map(|()| true),
+        Request::Elevated(plan) => return privileged(&plan).map(|()| true),
         Request::User { command, silent } => (command, silent),
     };
     match command {
-        Command::Run(job) if window => return windowed(&job, &dict),
-        Command::Run(job) => silent(&job, &dict)?,
-        Command::Check(choice) => match choose_source(choice.as_ref(), quiet, &dict)? {
-            Some((_, report)) => println!("{report}\n字根表可以使用。"),
+        Command::Run(job) if window => return windowed(&job),
+        Command::Run(job) => silent(&job)?,
+        Command::Check(choice) => match choose_source(choice.as_ref(), quiet)? {
+            Some((_, report)) => println!("{}\n字根表可以使用。", with_words(report)),
             None => return Err(CANCELLED.into()),
         },
-        Command::Edit => edit(&dict)?,
+        Command::Edit => edit()?,
         Command::Learned => show_learned(window)?,
         Command::Exclude => open_or_create(&learned_dir()?.join(learn::EXCLUDE), "# 不要建議的詞，每行一個。存檔後切換視窗就會生效。\r\n")?,
         Command::Forget => return forget(window),
@@ -175,8 +173,20 @@ fn set(name: &str, value: &str) -> Res {
 }
 
 /// 用預設的文字編輯器打開自訂詞，還沒有檔案時先建立。
-fn edit(dict: &Path) -> Res {
-    open_or_create(dict, "# 每行：字碼 空白 字詞。存檔後在「中／英」圖示按右鍵，選「套用自訂詞」。\r\n")
+fn edit() -> Res {
+    open_or_create(&prepare_words()?, "# 每行：字碼 空白 字詞。存檔後切換視窗就會生效。\r\n")
+}
+
+/// 在匯入摘要後面加上自訂詞的筆數與寫錯的行；沒有自訂詞檔時不加。
+fn with_words(mut report: String) -> String {
+    if let Some(words) = Words::find() {
+        let (n, bad) = import::read_user(&source::read_user_file(&words.path), &mut Builder::default());
+        report += &format!("\n自訂詞：{n} 筆");
+        if !bad.is_empty() {
+            report += &format!("\n  user.txt 這些行無法使用，已略過：{bad:?}");
+        }
+    }
+    report.trim_start().to_string()
 }
 
 fn open_or_create(path: &Path, header: &str) -> Res {
@@ -240,22 +250,22 @@ fn forget(window: bool) -> Res<bool> {
     Ok(true)
 }
 
-fn open(dict: &Path) -> Res {
+fn open(path: &Path) -> Res {
     let opened = unsafe {
-        ShellExecuteW(None, w!("open"), &HSTRING::from(dict.as_os_str()), None, None, SW_SHOWNORMAL)
+        ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL)
     };
     // 依文件，大於 32 才是成功
-    if opened.0 as usize > 32 { Ok(()) } else { Err(format!("無法打開 {}", dict.display()).into()) }
+    if opened.0 as usize > 32 { Ok(()) } else { Err(format!("無法打開 {}", path.display()).into()) }
 }
 
 /// 記錄這次匯入來源的檔案，供 `--last` 使用。
-fn source_note(dict: &Path) -> PathBuf {
-    dict.with_file_name("source.txt")
+fn source_note() -> Option<PathBuf> {
+    Some(PathBuf::from(env::var_os("APPDATA")?).join("Ushiamy\\source.txt"))
 }
 
 /// 記不住不影響這次匯入，只是下次要重選，所以忽略錯誤。
-fn remember_source(source: &Source, dict: &Path) {
-    let note = source_note(dict);
+fn remember_source(source: &Source) {
+    let Some(note) = source_note() else { return };
     if let Some((option, path)) = source.option()
         && let Ok(path) = std::path::absolute(path)
     {
@@ -267,8 +277,8 @@ fn remember_source(source: &Source, dict: &Path) {
 }
 
 /// 上次的來源；檔案已經不在時回傳 None，照沒有指定處理。
-fn last_source(dict: &Path) -> Option<Source> {
-    let note = fs::read_to_string(source_note(dict)).ok()?;
+fn last_source() -> Option<Source> {
+    let note = fs::read_to_string(source_note()?).ok()?;
     let (option, path) = note.trim_end().split_once('\n')?;
     let source = Source::from_option(option, Path::new(path))?;
     source.option().is_some_and(|(_, file)| file.exists()).then_some(source)
@@ -281,26 +291,26 @@ struct Prepared {
 }
 
 /// 在提權前就選好並驗證字根表，有錯誤時使用者才看得到訊息。使用者取消時回傳 None。
-fn prepare(job: &Job, quiet: bool, dict: &Path) -> Res<Option<Prepared>> {
+fn prepare(job: &Job, quiet: bool) -> Res<Option<Prepared>> {
     let (choice, plan): (_, fn(Source) -> Plan) = match job {
         Job::Uninstall => return Ok(Some(Prepared { plan: Plan::Uninstall, report: String::new() })),
-        Job::Install(None) => return Ok(Some(automatic(dict))),
+        Job::Install(None) => return Ok(Some(automatic())),
         Job::Install(choice) => (choice, |source| Plan::Install(Some(source))),
         Job::Import(choice) => (choice, Plan::Import),
     };
-    let chosen = choose_source(choice.as_ref(), quiet, dict)?;
+    let chosen = choose_source(choice.as_ref(), quiet)?;
     Ok(chosen.map(|(source, report)| Prepared { plan: plan(source), report }))
 }
 
 /// 安裝時不問字根表：沿用上次的檔案，或讀取已安裝的官方版；都沒有時照樣安裝，之後再由使用者匯入。
-fn automatic(dict: &Path) -> Prepared {
-    let last = last_source(dict);
+fn automatic() -> Prepared {
+    let last = last_source();
     // 上次匯入的檔案已經不在時，保留現有的字根表，不要換成官方版
-    let keep = last.is_none() && source_note(dict).exists() && has_tables();
+    let keep = last.is_none() && source_note().is_some_and(|n| n.exists()) && has_tables();
     let source = if keep { None } else { last.or_else(installed_official) };
     let mut report = String::new();
     if let Some(source) = source {
-        match build_tables(&source, dict) {
+        match build_tables(&source) {
             Ok(tables) => return Prepared { plan: Plan::Install(Some(source)), report: tables.report.join("\n") },
             Err(e) => report = format!("沒有匯入字根表：{e}"),
         }
@@ -313,24 +323,24 @@ fn has_tables() -> bool {
 }
 
 /// 只做需要系統管理員的部分。
-fn privileged(plan: &Plan, dict: &Path) -> Res {
+fn privileged(plan: &Plan) -> Res {
     match plan {
         Plan::Uninstall => uninstall(),
         Plan::Install(None) => install(None),
-        Plan::Install(Some(source)) => install(Some(&build_tables(source, dict)?)),
-        Plan::Import(source) => Ok(build_tables(source, dict)?.write(&tables_dir()?)?),
+        Plan::Install(Some(source)) => install(Some(&build_tables(source)?)),
+        Plan::Import(source) => Ok(build_tables(source)?.write(&tables_dir()?)?),
     }
 }
 
 /// 執行準備好的動作；未提權時重新啟動一份提權的，「目前使用者」的部分則留在這裡做。
 /// 回傳語言清單是否已經正確。
-fn perform(plan: &Plan, dict: &Path) -> Res<bool> {
+fn perform(plan: &Plan) -> Res<bool> {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let uninstalling = *plan == Plan::Uninstall;
     let was_listed = register::in_language_list();
     // 登錄刪掉之後就無法再從清單移除，所以要先做
     let mut listed_ok = !uninstalling || register::set_user_profile(false);
-    let done = if is_elevated() { privileged(plan, dict) } else { elevate(plan, dict) };
+    let done = if is_elevated() { privileged(plan) } else { elevate(plan) };
     if let Err(e) = done {
         if uninstalling && was_listed {
             register::set_user_profile(true); // 沒有移除成功，還原
@@ -344,20 +354,24 @@ fn perform(plan: &Plan, dict: &Path) -> Res<bool> {
     }
     if matches!(plan, Plan::Install(_)) {
         listed_ok = register::set_user_profile(true);
+        // 沒搬成也會繼續讀舊位置的檔案，不影響安裝
+        if let Err(e) = prepare_words() {
+            eprintln!("無法準備自訂詞的資料夾：{e}");
+        }
     }
     if let Some(source) = plan.source() {
-        remember_source(source, dict);
+        remember_source(source);
     }
     Ok(listed_ok)
 }
 
 /// 無聲執行：不顯示視窗也不發問，只印出文字並以結束代碼回報。
-fn silent(job: &Job, dict: &Path) -> Res {
-    let prepared = prepare(job, true, dict)?.ok_or(CANCELLED)?;
+fn silent(job: &Job) -> Res {
+    let prepared = prepare(job, true)?.ok_or(CANCELLED)?;
     if !prepared.report.is_empty() {
-        println!("{}", prepared.report);
+        println!("{}", with_words(prepared.report));
     }
-    let listed = perform(&prepared.plan, dict)?;
+    let listed = perform(&prepared.plan)?;
     match job {
         Job::Install(_) => {
             println!("安裝完成。");
@@ -379,7 +393,7 @@ fn silent(job: &Job, dict: &Path) -> Res {
 }
 
 /// 以視窗執行。使用者取消時回傳 false。
-fn windowed(job: &Job, dict: &Path) -> Res<bool> {
+fn windowed(job: &Job) -> Res<bool> {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let updating = register::current_dll().is_some();
     let version = env!("CARGO_PKG_VERSION");
@@ -410,24 +424,24 @@ fn windowed(job: &Job, dict: &Path) -> Res<bool> {
         }
         Job::Import(_) => {}
     }
-    let Some(prepared) = prepare(job, false, dict)? else { return Ok(false) };
+    let Some(prepared) = prepare(job, false)? else { return Ok(false) };
     let heading = match job {
         Job::Install(_) => "正在安裝…",
         Job::Import(_) => "正在匯入…",
         Job::Uninstall => "正在移除…",
     };
     let listed = {
-        let (plan, dict) = (prepared.plan, dict.to_path_buf());
+        let plan = prepared.plan;
         // 錯誤型別不能跨執行緒，先轉成文字
-        ui::progress(heading, "請在系統詢問時允許變更。", move || perform(&plan, &dict).map_err(|e| e.to_string()))??
+        ui::progress(heading, "請在系統詢問時允許變更。", move || perform(&plan).map_err(|e| e.to_string()))??
     };
     match job {
-        Job::Install(_) => installed(updating, listed, &prepared.report, dict)?,
+        Job::Install(_) => installed(updating, listed, &with_words(prepared.report))?,
         Job::Import(_) => {
             ui::show(&ui::Page {
                 heading: "匯入完成",
                 text: "重新切換輸入法後生效。",
-                details: &prepared.report,
+                details: &with_words(prepared.report),
                 ..Default::default()
             })?;
         }
@@ -443,7 +457,7 @@ fn windowed(job: &Job, dict: &Path) -> Res<bool> {
 }
 
 /// 安裝的完成頁。
-fn installed(updating: bool, listed: bool, report: &str, dict: &Path) -> Res {
+fn installed(updating: bool, listed: bool, report: &str) -> Res {
     if !listed {
         let answer = ui::show(&ui::Page {
             icon: ui::Icon::Warning,
@@ -481,7 +495,7 @@ fn installed(updating: bool, listed: bool, report: &str, dict: &Path) -> Res {
         register::activate().map_err(|e| format!("已安裝，但無法自動切換，請按 Win + 空白鍵切換。（{}）", e.message()))?;
     }
     if !ready && answer.button == 0 {
-        windowed(&Job::Import(Some(Choice::Pick)), dict)?;
+        windowed(&Job::Import(Some(Choice::Pick)))?;
     }
     Ok(())
 }
@@ -509,7 +523,7 @@ fn is_elevated() -> bool {
     }
 }
 
-fn elevate(plan: &Plan, dict: &Path) -> Res {
+fn elevate(plan: &Plan) -> Res {
     let mut exe = env::current_exe()?;
     let mut copied = None;
     if exe.to_string_lossy().starts_with("\\\\") {
@@ -526,7 +540,7 @@ fn elevate(plan: &Plan, dict: &Path) -> Res {
     {
         *path = fs::canonicalize(&*path)?;
     }
-    let (file, line) = (HSTRING::from(exe.as_os_str()), HSTRING::from(plan.command_line(dict)));
+    let (file, line) = (HSTRING::from(exe.as_os_str()), HSTRING::from(plan.command_line()));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -569,15 +583,15 @@ fn installed_official() -> Option<Source> {
 
 /// 決定字根表來源並確認能用，一併回傳匯入摘要。
 /// 沒指定、也沒安裝官方版時，讓使用者選檔，選到能用或取消（None）為止。
-fn choose_source(choice: Option<&Choice>, quiet: bool, dict: &Path) -> Res<Option<(Source, String)>> {
+fn choose_source(choice: Option<&Choice>, quiet: bool) -> Res<Option<(Source, String)>> {
     let known = match choice {
         Some(Choice::Given(source)) => Some(source.clone()),
-        Some(Choice::Last) => last_source(dict).or_else(installed_official),
+        Some(Choice::Last) => last_source().or_else(installed_official),
         Some(Choice::Pick) => None,
         None => installed_official(),
     };
     if let Some(source) = known {
-        let report = build_tables(&source, dict)?.report.join("\n");
+        let report = build_tables(&source)?.report.join("\n");
         return Ok(Some((source, report)));
     }
     if quiet {
@@ -586,7 +600,7 @@ fn choose_source(choice: Option<&Choice>, quiet: bool, dict: &Path) -> Res<Optio
     loop {
         let Some(file) = pick::table_file() else { return Ok(None) };
         let source = if source::is_cin(&file) { Source::Cin(file) } else { Source::Tab(file) };
-        match build_tables(&source, dict) {
+        match build_tables(&source) {
             Ok(tables) => return Ok(Some((source, tables.report.join("\n")))),
             Err(e) if pick::ask_retry(&e.to_string()) => {}
             Err(_) => return Ok(None),
@@ -594,13 +608,13 @@ fn choose_source(choice: Option<&Choice>, quiet: bool, dict: &Path) -> Res<Optio
     }
 }
 
-fn build_tables(source: &Source, dict: &Path) -> Res<Compiled> {
-    let user = source::read_user_file(dict);
+/// 所有使用者共用，所以不含自訂詞；輸入法載入時才加入各人自己的。
+fn build_tables(source: &Source) -> Res<Compiled> {
     let official = official_table()?;
     Ok(match source {
-        Source::Official => source::compile_tab(&official, &user, std::slice::from_ref(&official))?,
-        Source::Tab(file) => source::compile_tab(file, &user, &[file.clone(), official])?,
-        Source::Cin(file) => source::compile_cin(file, &user, &[official])?,
+        Source::Official => source::compile_tab(&official, "", std::slice::from_ref(&official))?,
+        Source::Tab(file) => source::compile_tab(file, "", &[file.clone(), official])?,
+        Source::Cin(file) => source::compile_cin(file, "", &[official])?,
     })
 }
 
@@ -622,7 +636,7 @@ fn install(tables: Option<&Compiled>) -> Res {
     fs::write(&x86, DLL_X86)?;
     // 自動完成的詞庫採 MIT 授權，散布時要附上聲明
     fs::write(app.join("LICENSE-McBopomofo.txt"), include_bytes!("../../../engine/data/LICENSE-McBopomofo.txt"))?;
-    // 輸入法選單的匯入與自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
+    // 輸入法選單的匯入與編輯自訂詞要用。只複製內容，不帶「從網路下載」的標記，否則每次執行都會跳警告
     let (setup, program) = (app.join(SETUP), fs::read(env::current_exe()?)?);
     fs::write(&setup, &program)?;
     register::register(&x64, &x86)?;

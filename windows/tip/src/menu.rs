@@ -113,7 +113,6 @@ fn items(service: &Service) -> Vec<Item> {
         out.extend([
             Item::Separator,
             Item::Command("編輯自訂詞…", Action::Setup("edit")),
-            Item::Command("套用自訂詞", Action::Setup("import --last")),
             Item::Command("匯入字根表…", Action::Setup("import --pick")),
         ]);
     }

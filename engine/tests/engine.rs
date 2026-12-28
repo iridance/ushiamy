@@ -231,6 +231,35 @@ fn import_text_formats() {
     assert_eq!(t.exact("aa"), ["我的 公司"]);
 }
 
+/// 載入時才加入自訂詞，結果要和一起編譯的相同
+fn assert_same_as_compiled(base: &[(&str, &str)], user: &str) {
+    let build = |user: &str| {
+        let mut b = Builder::default();
+        for (code, text) in base {
+            b.add(code, text);
+        }
+        import::read_user(user, &mut b);
+        Table::from_bytes(&b.build()).unwrap()
+    };
+    let (compiled, mut merged) = (build(user), build(""));
+    merged.add_user(user);
+    assert_eq!(merged.len(), compiled.len());
+    assert_eq!(merged.wildcard("*", usize::MAX), compiled.wildcard("*", usize::MAX));
+    for (code, _) in compiled.wildcard("*", usize::MAX).into_iter().map(|(t, c)| (c, t)) {
+        assert_eq!(merged.exact(&code), compiled.exact(&code), "{code}");
+    }
+}
+
+#[test]
+fn user_words_are_added_on_load() {
+    let base = [("ab", "鎮"), ("ab", "舊詞組"), ("cd", "乙"), ("cd", "甲")];
+    let user = "\u{feff}# 註解\r\nab 新詞組\r\nab 舊詞組\r\nAB 鎮\r\ncd 丙\r\naa 我的 公司\r\naa 我的 公司\r\n1a 不可\r\nzz 尾\r\n";
+    assert_same_as_compiled(&base, user);
+    let mut t = Table::default();
+    t.add_user(user);
+    assert!(t.is_empty(), "沒有字根表時不可只剩自訂詞");
+}
+
 #[test]
 fn corrupt_files_are_rejected() {
     assert!(Table::from_bytes(b"").is_err());
@@ -270,6 +299,10 @@ fn official_tables() {
     assert!(first(&trad, "'mnfo ").contains(&"蝦".to_string()));
     assert_eq!(first(&trad, "'mnfo "), first(&trad, "';vu8 "));
     println!("{:?}\n{:?}", first(&trad, "';vu8 "), first(&load("liu-uni3.tab"), "';vu8 "));
+    let (mut merged, before) = (load("liu-uni.tab"), trad.exact("ab"));
+    merged.add_user("ab 自訂詞組\nab 對\n");
+    assert_eq!(merged.len(), trad.len() + 2);
+    assert_eq!(merged.exact("ab"), [before, vec!["自訂詞組".into(), "對".into()]].concat());
     let simp = load("liu-uni2.tab");
     assert_eq!(go(&simp, "cfa "), "虾");
     assert!(simp.exact("ogl").contains(&"呒".to_string()));
