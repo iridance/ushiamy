@@ -11,6 +11,7 @@ use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXEC
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, PCWSTR, Result, w};
 
+const VERSION: &str = concat!("版本 ", env!("CARGO_PKG_VERSION"));
 const FONT_SIZES: [(&str, u32); 4] = [("小", 15), ("中", 18), ("大", 22), ("特大", 28)];
 
 #[derive(Clone, Copy)]
@@ -30,12 +31,13 @@ enum Item {
     Check(&'static str, bool, Action),
     /// 擇一
     Radio(&'static str, bool, Action),
-    /// 沒匯入字根表而不能選
+    /// 只顯示、不能選：沒匯入字根表的項目，以及版本
     Disabled(&'static str),
     Sub(&'static str, Vec<Item>),
     Separator,
 }
 
+/// 依功能分組：輸入模式、輸入方式、顯示、字詞、版本。
 fn items(service: &Service) -> Vec<Item> {
     let s = service.settings();
     let current = service.lang();
@@ -53,9 +55,8 @@ fn items(service: &Service) -> Vec<Item> {
     out.extend([
         Item::Separator,
         Item::Check("全形\tShift+空白鍵", service.is_full_width(), Action::FullWidth),
-        Item::Separator,
         Item::Sub(
-            "中英切換熱鍵",
+            "中英文切換鍵",
             vec![
                 Item::Radio("Caps Lock", s.caps_toggle, Action::Set(Switch::CapsToggle, true)),
                 Item::Radio("Shift", !s.caps_toggle, Action::Set(Switch::CapsToggle, false)),
@@ -69,12 +70,13 @@ fn items(service: &Service) -> Vec<Item> {
             ],
         ),
         Item::Sub(
-            "Shift+字母輸出",
+            "SHIFT輸出",
             vec![
                 Item::Radio("大寫英文 (A)", !s.shift_lowercase, Action::Set(Switch::ShiftLowercase, false)),
                 Item::Radio("小寫英文 (a)", s.shift_lowercase, Action::Set(Switch::ShiftLowercase, true)),
             ],
         ),
+        Item::Separator,
         Item::Sub(
             "候選字大小",
             FONT_SIZES
@@ -93,6 +95,7 @@ fn items(service: &Service) -> Vec<Item> {
                 },
             ],
         ),
+        Item::Separator,
         Item::Sub("自動完成 (beta)", {
             let mut sub = vec![
                 toggle("顯示建議\tTab", Switch::Suggest, s.suggest),
@@ -111,11 +114,11 @@ fn items(service: &Service) -> Vec<Item> {
     ]);
     if tables::setup().is_some() {
         out.extend([
-            Item::Separator,
             Item::Command("編輯自訂詞…", Action::Setup("edit")),
             Item::Command("匯入字根表…", Action::Setup("import --pick")),
         ]);
     }
+    out.extend([Item::Separator, Item::Disabled(VERSION)]);
     out
 }
 

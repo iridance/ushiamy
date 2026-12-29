@@ -24,7 +24,7 @@ pub const NAME: &str = "有蝦米";
 /// Windows 存在使用者資料夾的 .ushiamy\settings.txt，macOS 存在 UserDefaults。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// 中英切換熱鍵二選一：true 為 Caps Lock（不再鎖定大寫，Shift+Caps Lock 仍可鎖定），
+    /// 中英文切換鍵二選一：true 為 Caps Lock（不再鎖定大寫，Shift+Caps Lock 仍可鎖定），
     /// false 為單按 Shift
     pub caps_toggle: bool,
     /// 切到本輸入法時預設為中文（否則英文）
@@ -95,7 +95,7 @@ impl Switch {
 
     pub fn label(self) -> &'static str {
         match self {
-            Switch::CapsToggle => "中英切換熱鍵：on 為 Caps Lock，off 為 Shift",
+            Switch::CapsToggle => "中英文切換鍵：on 為 Caps Lock，off 為 Shift",
             Switch::DefaultChinese => "預設輸入模式：on 為中文，off 為英文",
             Switch::ShiftLowercase => "Shift+字母輸出小寫英文",
             Switch::ShowHints => "提示簡碼",
