@@ -522,7 +522,7 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
         write("Suggest", 0).unwrap();
         h.keys.OnSetFocus(true).unwrap();
 
-        h.check("預設熱鍵為 Caps Lock", h.press(VK_CAPITAL, false) && !h.is_open(), true);
+        h.check("預設切換鍵為 Caps Lock", h.press(VK_CAPITAL, false) && !h.is_open(), true);
         h.press(VK_SHIFT, true);
         h.check("預設不用 Shift 切換", h.is_open(), false);
         write("CapsToggle", 0).unwrap();
@@ -597,15 +597,16 @@ unsafe fn run(dll: &HSTRING, out: &Path) -> bool {
             // 切換模式：第 4 項 → 日文
             let labels = menu(vec![down, down, down, down, enter], None);
             println!("選單：{labels:?}");
-            h.check("選單有開啟", labels.len(), 16);
+            h.check("選單有開啟", labels.len(), 18);
+            h.check("最下方是版本", labels.last().map(String::as_str), Some(concat!("版本 ", env!("CARGO_PKG_VERSION"))));
             h.types("fqo ", "畑");
             h.types(",,t", "");
             h.types("oek ", "嘸");
-            // 子選單：第 6 項中英切換熱鍵 → Shift。順便確認選單跟隨系統的深色，不受宿主程式影響
+            // 子選單：第 6 項中英文切換鍵 → Shift。順便確認選單跟隨系統的深色，不受宿主程式影響
             system_light_theme(0);
             let shot = out.join("menu.bmp");
             menu([vec![down; 6], vec![right, down, enter]].concat(), Some(shot.clone()));
-            h.check("選單改用 Shift 熱鍵", Settings::load().caps_toggle, false);
+            h.check("選單改用 Shift 切換", Settings::load().caps_toggle, false);
             h.check("選單跟隨系統深色", brightness(&shot) < 128, true);
             // 設定程式：第 13 項匯入字根表
             let record = Path::new(&dll.to_string()).with_file_name(SETUP).with_extension("args");
