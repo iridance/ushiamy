@@ -83,7 +83,18 @@ for app in Safari "Google Chrome" "Microsoft Edge"; do
       "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
         --user-data-dir="$PWD/profile-$app" "file://$PWD/$file" >/dev/null 2>&1 &
     fi
-    sleep 10
+    # 第一次啟動很慢，太早打的字會不見：先試打到頁面有反應，再清空
+    for _ in $(seq 20); do
+      sleep 2; [ "$(osa -e "tell application \"System Events\" to get frontmost of process \"$app\"" 2>/dev/null)" = true ] && break
+    done
+    sleep 5
+    if [ "$page" = page ]; then
+      for _ in $(seq 10); do
+        key 14; key 49; sleep 1
+        case $(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"") in *了*) break;; esac
+      done
+      key 0 "using command down"; key 51; sleep 1
+    fi
     if [ "$page" = 網址列 ]; then
       key 37 "using command down"; typo "$app-$page"  # 結果看截圖
       killall "$app"; sleep 2; continue
