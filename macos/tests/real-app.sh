@@ -64,21 +64,31 @@ cat > page.html <<'END'
 <meta charset=utf-8><textarea id=t autofocus style="font-size:24px;margin:150px;width:600px;height:200px"></textarea>
 <script>t.oninput = () => document.title = t.value</script>
 END
+# 像一般網站的編輯區：可編輯的段落，前面已經有很多字
+cat > editor.html <<'END'
+<meta charset=utf-8><div id=t contenteditable style="font-size:20px;margin:80px;width:700px"></div>
+<script>
+t.innerHTML = ('<p>' + '這是原本就有的文字。'.repeat(12) + '</p>').repeat(3) + '<p id=last>開頭</p>';
+t.focus(); getSelection().selectAllChildren(last); getSelection().collapseToEnd();
+t.oninput = () => document.title = last.innerText;
+</script>
+END
 log=~/Library/"Application Support"/Ushiamy/debug.txt
 for app in Safari "Google Chrome" "Microsoft Edge"; do
-  echo "== $app"; : > "$log"
-  if [ "$app" = Safari ]; then
-    open -a Safari page.html
-  else
-    "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
-      --user-data-dir="$PWD/profile-$app" "file://$PWD/page.html" >/dev/null 2>&1 &
-  fi
-  sleep 8; shot "$app-開啟"
-  typo "$app"
-  title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
-  echo "${app}：$title"
-  case $title in *已經了*) ;; *) echo "FAIL $app"; status=1;; esac
-  cat "$log"
-  killall "$app"; sleep 1
+  for page in page editor; do
+    echo "== $app $page"; : > "$log"
+    if [ "$app" = Safari ]; then
+      open -a Safari $page.html
+    else
+      "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
+        --user-data-dir="$PWD/profile-$app" "file://$PWD/$page.html" >/dev/null 2>&1 &
+    fi
+    sleep 7; typo "$app-$page"
+    title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
+    echo "${app} ${page}：$title"
+    case $title in *已經了*) ;; *) echo "FAIL $app $page"; status=1;; esac
+    cat "$log"
+    killall "$app"; sleep 2
+  done
 done
 exit $status
