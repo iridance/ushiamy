@@ -18,9 +18,7 @@ at 656 731; shot 2-加入 # ＋
 key 125; key 126; shot 3-換語言再換回來
 at 1185 675; shot 4-已加入
 "$ime" status
-# 錯字修正預設關閉；設定要在輸入法啟動前寫入
-defaults write io.github.iridance.inputmethod.Ushiamy Proofread -int 1
-killall Ushiamy 2>/dev/null; sleep 1
+defaults write com.apple.TextInputMenu visible -bool true
 "$ime" install --select || exit 1
 killall "System Settings"
 
@@ -31,11 +29,48 @@ key 1 "using command down"; sleep 2; shot 7-已存檔
 echo "打出的字：$(cat note.txt)"
 grep -q 測 note.txt || exit 1
 
-# 錯字修正：己經了 → 停頓後出現提示 → 空白鍵套用
-for k in 8 49 2 49 14 49; do key $k; done
-sleep 1; shot 8-錯字提示
-key 49; shot 9-已套用
+# 錯字修正預設關閉，從選單列的輸入法選單開啟
+status=0
+setting() { defaults read io.github.iridance.inputmethod.Ushiamy Proofread 2>/dev/null || echo 沒有設定; }
+osascript -e 'tell application "System Events" to get {name, menu bar items of menu bars} of (processes whose name contains "TextInput")'
+osascript <<'END' &
+tell application "System Events" to tell process "TextInputMenuAgent"
+  click menu bar item 1 of menu bar (count of menu bars)
+end tell
+END
+sleep 3; shot 8-選單
+osascript -e 'tell application "System Events" to tell process "TextInputMenuAgent" to get {name, enabled} of menu items of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
+osascript -e 'tell application "System Events" to tell process "TextInputMenuAgent" to click (first menu item whose name contains "顯示提示") of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
+sleep 2; shot 9-點選後
+echo "選單設定後：$(setting)"
+if [ "$(setting)" != 1 ]; then
+  echo "FAIL 選單沒有改到設定"; status=1
+  key 53
+  defaults write io.github.iridance.inputmethod.Ushiamy Proofread -int 1
+  killall Ushiamy; sleep 2
+fi
+
+# 己經了 → 停頓後出現提示 → 空白鍵套用
+typo() { for k in 8 49 2 49 14 49; do key $k; done; sleep 1; shot "$1-提示"; key 49; shot "$1-套用"; }
+osascript -e 'tell application "TextEdit" to activate'; sleep 2
+typo 文字編輯
 key 1 "using command down"; sleep 2
-echo "套用後：$(cat note.txt)"
-pgrep -lx Ushiamy; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
-grep -q 已經了 note.txt
+echo "文字編輯：$(cat note.txt)"
+grep -q 已經了 note.txt || status=1
+
+cat > page.html <<'END'
+<meta charset=utf-8><textarea id=t autofocus style="font-size:24px;margin:150px;width:600px;height:200px"></textarea>
+<script>t.oninput = () => document.title = t.value</script>
+END
+for app in Safari "Google Chrome"; do
+  [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check "file://$PWD/page.html"
+  sleep 8
+  at 500 420
+  "$ime" install --select; sleep 1
+  typo "$app"
+  title=$(osascript -e "tell application \"System Events\" to get name of windows of process \"$app\"")
+  echo "$app：$title"
+  case $title in *已經了*) ;; *) echo "FAIL $app"; status=1;; esac
+  killall "$app"; sleep 1
+done
+exit $status
