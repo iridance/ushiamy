@@ -1,4 +1,4 @@
-use ushiamy_engine::typo::{Memory, TIMES, Typo, find, up_to};
+use ushiamy_engine::typo::{CUT, Memory, TIMES, Typo, find, up_to};
 
 fn typo(text: &str, fresh: usize) -> Option<(usize, String)> {
     find(text, fresh, |_| false).map(|Typo { back, right, .. }| (back, right))
@@ -60,4 +60,15 @@ fn remembers_ignored_and_dismissed() {
     memory.dismiss(found.wrong.clone());
     memory.forget_places();
     assert!(memory.skips(text, &found, TIMES));
+}
+
+#[test]
+fn remembers_places_in_cut_text() {
+    // 只讀得到一部分時，繼續打字會讓開頭往後移，仍要認得是同一處
+    let (old, new) = (format!("{CUT}前面的字己經"), format!("{CUT}面的字己經了"));
+    let find = |t: &str| find(t, 0, |_| false).unwrap();
+    let mut memory = Memory::default();
+    memory.count(up_to(&old, &find(&old), "己經").unwrap(), &old);
+    memory.prune(&new, false);
+    assert!(memory.skips(&new, &find(&new), 0));
 }

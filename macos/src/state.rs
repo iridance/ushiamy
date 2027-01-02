@@ -24,6 +24,8 @@ pub struct Shared {
     pub active: RefCell<Option<Weak<Controller>>>,
     pub asked_for_table: Cell<bool>,
     pub proofread: Proofread,
+    /// 最近一次組字時游標的位置
+    pub composed_at: Cell<Option<objc2_foundation::NSRect>>,
     /// 目前載入的自訂詞檔
     words: Cell<Option<Stamp>>,
 }

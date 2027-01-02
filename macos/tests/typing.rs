@@ -29,7 +29,8 @@ mod mac {
     use ushiamy_shared::Switch;
 
     /// 用真正的文字元件當文件，取代文字與游標的行為才會和應用程式相同
-    struct Document(Retained<NSTextView>);
+    /// 第二項為 true 時像瀏覽器：只給游標前 20 個字，不提供錯詞的位置與文件長度。第三項是接下來幾次讀不到文字
+    struct Document(Retained<NSTextView>, Cell<bool>, Cell<u32>);
 
     define_class!(
         #[unsafe(super(NSObject))]
@@ -57,18 +58,25 @@ mod mac {
 
             #[unsafe(method(length))]
             fn length(&self) -> isize {
-                self.ivars().0.string().length() as isize
+                if self.ivars().1.get() { 0 } else { self.ivars().0.string().length() as isize }
             }
 
             #[unsafe(method_id(attributedSubstringFromRange:))]
             fn substring(&self, range: NSRange) -> Option<Retained<NSAttributedString>> {
-                let text = self.ivars().0.string();
-                (range.location + range.length <= text.length())
+                let Document(view, browser, misses) = self.ivars();
+                let text = view.string();
+                let missed = misses.get() > 0;
+                misses.set(misses.get().saturating_sub(1));
+                let far = browser.get() && range.location + 20 < NSTextInputClient::selectedRange(&**view).location;
+                (!missed && !far && range.location + range.length <= text.length())
                     .then(|| NSAttributedString::from_nsstring(&text.substringWithRange(range)))
             }
 
             #[unsafe(method(firstRectForCharacterRange:actualRange:))]
             fn first_rect(&self, range: NSRange, _actual: *mut NSRange) -> NSRect {
+                if self.ivars().1.get() {
+                    return NSRect::new(NSPoint::new(6.9e-310, 6.9e-310), NSSize::new(2.2e-314, 1.5e-322));
+                }
                 NSRect::new(NSPoint::new(200.0 + 18.0 * range.location as f64, 400.0), NSSize::new(36.0, 20.0))
             }
 
@@ -93,7 +101,7 @@ mod mac {
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 200.0));
             let view = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
             let this: Allocated<Client> = Client::alloc();
-            unsafe { msg_send![super(this.set_ivars(Document(view))), init] }
+            unsafe { msg_send![super(this.set_ivars(Document(view, Cell::new(false), Cell::new(0)))), init] }
         }
 
         fn set(&self, text: &str) {
@@ -299,6 +307,28 @@ mod mac {
         let bubble = shared().proofread.bubble().expect("氣泡");
         bubble.view().mouseDown(&click);
         app.expect("點氣泡套用", "已經，已經");
+
+        // 瀏覽器：前面已經有很多文字
+        let Document(_, browser, misses) = app.client.ivars();
+        browser.set(true);
+        let long = "這是原本就有的文字。".repeat(30);
+        app.open(&long);
+        app.typing("c d e ");
+        app.tip("瀏覽器也提示", TIP);
+        let frame = shared().proofread.bubble().expect("氣泡").frame();
+        app.check("沒有錯詞位置時顯示在游標旁", (frame.origin.x - 100.0).abs() < 100.0 && frame.origin.y == 421.0, true);
+        for n in 2..=3 {
+            app.typing("e ");
+            app.tip(&format!("瀏覽器略過後再提示，第 {n} 次"), TIP);
+        }
+        app.typing(" ");
+        app.expect("瀏覽器套用", &format!("{long}已經了了了"));
+        app.open("");
+        app.typing("c d ");
+        misses.set(2);
+        app.tip("暫時讀不到時會再試", TIP);
+        browser.set(false);
+        app.client.set("");
 
         app.open("");
         app.typing("c d ");

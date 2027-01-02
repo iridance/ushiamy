@@ -256,6 +256,23 @@ pub(crate) fn floating(mtm: MainThreadMarker, view: &NSView) -> Retained<NSPanel
     panel
 }
 
+/// 游標的螢幕座標；應用程式沒有提供時原點是 (0, 0)
+pub(crate) fn caret_rect(client: &AnyObject) -> NSRect {
+    let mut caret = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+    let _: Option<Retained<AnyObject>> =
+        unsafe { msg_send![client, attributesForCharacterIndex: 0usize, lineHeightRectangle: &mut caret] };
+    caret
+}
+
+/// 是不是某個螢幕裡的位置；(0, 0) 代表應用程式沒有提供
+pub(crate) fn on_screen(mtm: MainThreadMarker, p: NSPoint) -> bool {
+    let inside = |r: NSRect| {
+        p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height
+    };
+    // 沒有意義的數值常常非常接近 0
+    (p.x.abs() >= 0.01 || p.y.abs() >= 0.01) && NSScreen::screens(mtm).iter().any(|s| inside(s.frame()))
+}
+
 /// 游標所在螢幕的可用範圍
 pub(crate) fn visible_area(mtm: MainThreadMarker, caret: NSRect) -> NSRect {
     let inside = |r: NSRect| {

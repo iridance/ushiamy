@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 
 /// 往前最多看幾個 UTF-16 單位
 pub const LOOK_BACK: usize = 128;
+/// 放在文字開頭，代表前面還有沒讀到的內容
+pub const CUT: char = '\u{fffc}';
 /// 詞庫的詞長上限
 const LONGEST: usize = 6;
 
@@ -105,12 +107,17 @@ fn units(text: &str) -> usize {
 pub fn up_to(text: &str, typo: &Typo, word: &str) -> Option<String> {
     let all: Vec<u16> = text.encode_utf16().collect();
     let at = all.len().checked_sub(typo.back)?;
-    Some(String::from_utf16_lossy(&all[..at]) + word)
+    Some(String::from_utf16_lossy(&all[..at]).trim_start_matches(CUT).to_string() + word)
+}
+
+/// 看得到文件開頭，沒有被截斷
+fn is_whole(text: &str) -> bool {
+    units(text) < LOOK_BACK && !text.starts_with(CUT)
 }
 
 /// 記下的 `seen` 是不是現在 `text` 裡的 `place`。文字夠長時，繼續打字會讓開頭往後移。
 fn is_same(seen: &str, place: &str, text: &str) -> bool {
-    seen == place || units(text) >= LOOK_BACK && seen.ends_with(place)
+    seen == place || !is_whole(text) && seen.ends_with(place)
 }
 
 /// 提示過與關掉的錯詞
@@ -157,7 +164,7 @@ impl Memory {
 
     /// 已經改掉或送出的地方不用再記，重打時才會從頭提示。文字太長時看不到開頭，無法判斷。
     pub fn prune(&mut self, text: &str, erasing: bool) {
-        if units(text) < LOOK_BACK {
+        if is_whole(text) {
             // 在後面的地方：正在刪就不算了，否則可能只是游標在前面
             let after = |s: &str| !erasing && !text.is_empty() && s.starts_with(text);
             self.seen.retain(|(s, _)| after(s) || text.starts_with(s.as_str()) && !(erasing && s == text));
