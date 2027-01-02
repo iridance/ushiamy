@@ -5,7 +5,7 @@
 
 use crate::candidate_ui::{CandidateUi, Snapshot};
 use crate::langbar::Button;
-use crate::learning::{Learning, is_private};
+use crate::proofread::Proofread;
 use crate::window::{CandidateWindow, Model, Row, wide};
 use crate::{attribute, guard, keys, tables};
 use ushiamy_engine::{Command, Key, Lang, Outcome, Session, Table};
@@ -36,7 +36,8 @@ const TAP: Duration = Duration::from_millis(500);
     ITfThreadMgrEventSink,
     ITfTextLayoutSink,
     ITfCompartmentEventSink,
-    ITfDisplayAttributeProvider
+    ITfDisplayAttributeProvider,
+    ITfTextEditSink
 )]
 pub struct Service {
     thread: RefCell<Option<ITfThreadMgr>>,
@@ -48,7 +49,7 @@ pub struct Service {
     /// 載入時用的自訂詞檔，用來判斷有沒有改過
     words: RefCell<Option<Words>>,
     session: RefCell<Session>,
-    learning: Learning,
+    pub(crate) proofread: Proofread,
     /// 目前組字所在的 context 與 composition
     context: RefCell<Option<ITfContext>>,
     composition: RefCell<Option<ITfComposition>>,
@@ -88,7 +89,7 @@ fn compartment_value(owner: &impl Interface, id: &GUID) -> i32 {
 }
 
 /// 密碼欄位等不允許輸入法的地方
-fn is_disabled(context: &ITfContext) -> bool {
+pub(crate) fn is_disabled(context: &ITfContext) -> bool {
     compartment_value(context, &GUID_COMPARTMENT_KEYBOARD_DISABLED) != 0
         || compartment_value(context, &GUID_COMPARTMENT_EMPTYCONTEXT) != 0
 }
@@ -104,7 +105,7 @@ impl Service {
             table: RefCell::default(),
             words: RefCell::default(),
             session: RefCell::default(),
-            learning: Learning::new(),
+            proofread: Proofread::default(),
             context: RefCell::default(),
             composition: RefCell::default(),
             sinks: RefCell::default(),
@@ -173,15 +174,20 @@ impl Service {
         if switch == Switch::ShowHints {
             self.hints.set(on);
         }
-        if switch == Switch::Learn && !on {
-            self.learning.discard();
-        }
         let _ = ushiamy_shared::write(switch.name(), on.into());
+        if s.proofread && s.proofread_ai {
+            crate::ai::launch(); // 先載入模型，第一次用時不必等
+        }
     }
 
     pub fn set_font_size(&self, size: u32) {
         self.settings.set(Settings { font_size: size, ..self.settings.get() });
         let _ = ushiamy_shared::write("FontSize", size);
+    }
+
+    pub fn set_proofread_delay(&self, ms: u32) {
+        self.settings.set(Settings { proofread_delay: ms, ..self.settings.get() });
+        let _ = ushiamy_shared::write("ProofreadDelay", ms);
     }
 
     /// 目前是否提示簡碼；`,,SP` 可暫時切換，所以不一定和設定相同
@@ -204,39 +210,10 @@ impl Service {
             self.hints.set(new.show_hints);
         }
         self.settings.set(new);
-        if !new.learn {
-            self.learning.discard();
-        }
         // 自訂詞改過就重新載入，不必由使用者套用
         if *self.words.borrow() != Words::find() {
             self.load_table(self.lang.get());
         }
-        self.load_learned();
-    }
-
-    fn load_learned(&self) {
-        if self.settings.get().suggest {
-            self.session.borrow_mut().learned = self.learning.learned();
-        }
-    }
-
-    /// 開始打一個字時重新確認，使用者可能已經在別的程式關掉。
-    fn check_learning(&self) {
-        let mut s = self.settings.get();
-        if s.learn && !Settings::load().learn {
-            s.learn = false;
-            self.settings.set(s);
-            self.learning.discard();
-        }
-    }
-
-    pub fn save_learned(&self) {
-        self.check_learning();
-        self.learning.save();
-    }
-
-    fn is_learning(&self) -> bool {
-        self.settings.get().learn && self.lang.get() == Lang::Traditional
     }
 
     fn refresh_button(&self) {
@@ -253,24 +230,16 @@ impl Service {
         }
         let key = keys::translate(wparam, lparam, self.settings.get().shift_lowercase)?;
         let table = self.table.borrow().clone();
-        // 詞庫是繁體的，其他模式不建議
-        self.session.borrow_mut().suggest = self.settings.get().suggest && self.lang.get() == Lang::Traditional;
         self.session.borrow().would_handle(&table, key).then_some(key)
     }
 
-    /// 沒吃掉的鍵可能移動游標或改動文字，自動完成不可再拿先前的字當前文。
-    fn forget_unless_eaten(&self, eaten: bool, wparam: WPARAM) {
-        let vk = VIRTUAL_KEY(wparam.0 as u16);
-        if eaten || [VK_SHIFT, VK_CAPITAL].contains(&vk) {
-            return;
-        }
-        if vk == VK_BACK && !keys::has_modifier() {
-            self.session.borrow_mut().backspace();
-            self.learning.backspace();
-        } else {
-            self.session.borrow_mut().forget();
-            self.learning.cut();
-        }
+    pub(crate) fn is_composing(&self) -> bool {
+        self.session.borrow().is_composing()
+    }
+
+    pub(crate) fn focused(&self) -> Option<ITfContext> {
+        let thread = self.thread.borrow().clone()?;
+        unsafe { thread.GetFocus().ok()?.GetTop().ok() }
     }
 
     fn is_full_width_toggle(&self, context: &ITfContext, wparam: WPARAM) -> bool {
@@ -349,14 +318,13 @@ impl Service {
             selected: session.selected() % ushiamy_engine::PAGE,
             page: session.page(),
             pages: session.page_count(),
-            suggestion: session.suggestion().map(String::from),
             font_size: self.settings.get().font_size as f32,
         }
     }
 }
 
 impl Service_Impl {
-    fn edit(&self, context: &ITfContext, flags: TF_CONTEXT_EDIT_CONTEXT_FLAGS, f: Edit) -> Result<()> {
+    pub(crate) fn edit(&self, context: &ITfContext, flags: TF_CONTEXT_EDIT_CONTEXT_FLAGS, f: Edit) -> Result<()> {
         let session: ITfEditSession = EditSession(f).into();
         unsafe { context.RequestEditSession(self.client.get(), &session, flags)?.ok() }
     }
@@ -367,13 +335,11 @@ impl Service_Impl {
             Some(Command::ToggleHints) => self.hints.set(!self.hints.get()),
             None => {}
         }
-        if let Some(text) = outcome.commit.as_ref().filter(|_| self.is_learning())
-            && self.learning.record(text)
-        {
-            self.load_learned();
-        }
         let code = self.session.borrow().display();
-        self.sync(context, outcome.commit, code)
+        let typed = outcome.commit.clone().unwrap_or_default();
+        self.sync(context, outcome.commit, code)?;
+        self.proofread_typed(context, &typed);
+        Ok(())
     }
 
     /// 把「要送出的文字」與「新的組字內容」寫進文件。
@@ -401,7 +367,7 @@ impl Service_Impl {
         }
     }
 
-    fn write_commit(&self, context: &ITfContext, ec: u32, text: &str) -> Result<()> {
+    pub(crate) fn write_commit(&self, context: &ITfContext, ec: u32, text: &str) -> Result<()> {
         // 先取出再結束，OnCompositionTerminated 才分得出是不是我們自己結束的
         let current = self.composition.take();
         let composition = match current {
@@ -441,12 +407,6 @@ impl Service_Impl {
             Some(c) => c,
             None => {
                 let c = self.start(context, ec)?;
-                self.check_learning();
-                if self.is_learning()
-                    && let Ok(range) = unsafe { c.GetRange() }
-                {
-                    self.learning.set_private(is_private(context, ec, &range));
-                }
                 self.composition.replace(Some(c.clone()));
                 self.context.replace(Some(context.clone()));
                 self.watch_layout(context);
@@ -481,7 +441,7 @@ impl Service_Impl {
 
     fn show_candidates(&self, context: &ITfContext, ec: u32) -> Result<()> {
         let model = self.model();
-        if model.rows.is_empty() && model.suggestion.is_none() {
+        if model.rows.is_empty() {
             self.close_element();
             return Ok(());
         }
@@ -517,32 +477,9 @@ impl Service_Impl {
         unsafe {
             let view = context.GetActiveView()?;
             let owner = view.GetWnd().unwrap_or_else(|_| GetFocus());
-            let caret = self.caret(&view, ec);
+            let range = self.composition.borrow().clone().and_then(|c| c.GetRange().ok());
+            let caret = caret(&view, ec, range);
             self.window_for(owner)?.show(model, caret)
-        }
-    }
-
-    fn caret(&self, view: &ITfContextView, ec: u32) -> RECT {
-        let composition = self.composition.borrow().clone();
-        let mut rect = RECT::default();
-        let mut clipped = BOOL(0);
-        unsafe {
-            if let Some(range) = composition.and_then(|c| c.GetRange().ok())
-                && view.GetTextExt(ec, &range, &mut rect, &mut clipped).is_ok()
-                && rect != RECT::default()
-            {
-                return rect;
-            }
-            // 應用程式還沒排版好，先用系統游標位置，之後 OnLayoutChange 會修正
-            let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-            if GetGUIThreadInfo(0, &mut info).is_ok() && !info.hwndCaret.is_invalid() {
-                let r = info.rcCaret;
-                let (mut a, mut b) = (POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom });
-                let _ = ClientToScreen(info.hwndCaret, &mut a);
-                let _ = ClientToScreen(info.hwndCaret, &mut b);
-                return RECT { left: a.x, top: a.y, right: b.x, bottom: b.y };
-            }
-            view.GetScreenExt().unwrap_or_default()
         }
     }
 
@@ -593,7 +530,6 @@ impl Service_Impl {
         let settings = Settings::load();
         self.settings.set(settings);
         self.hints.set(settings.show_hints);
-        self.load_learned();
         self.load_table(self.lang.get());
         unsafe {
             let me: ITfKeyEventSink = self.to_interface();
@@ -621,8 +557,8 @@ impl Service_Impl {
     }
 
     fn deactivate(&self) {
+        self.proofread_close();
         self.cancel();
-        self.save_learned();
         let window = self.window.take();
         drop(window);
         let sinks = self.sinks.take();
@@ -646,7 +582,31 @@ impl Service_Impl {
     }
 }
 
-fn move_caret_to_end(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
+/// `range` 的螢幕座標；應用程式還沒排版好時用系統游標的位置
+pub(crate) fn caret(view: &ITfContextView, ec: u32, range: Option<ITfRange>) -> RECT {
+    let mut rect = RECT::default();
+    let mut clipped = BOOL(0);
+    unsafe {
+        if let Some(range) = range
+            && view.GetTextExt(ec, &range, &mut rect, &mut clipped).is_ok()
+            && rect != RECT::default()
+        {
+            return rect;
+        }
+        // 先用系統游標位置，組字中的話之後 OnLayoutChange 會修正
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if GetGUIThreadInfo(0, &mut info).is_ok() && !info.hwndCaret.is_invalid() {
+            let r = info.rcCaret;
+            let (mut a, mut b) = (POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom });
+            let _ = ClientToScreen(info.hwndCaret, &mut a);
+            let _ = ClientToScreen(info.hwndCaret, &mut b);
+            return RECT { left: a.x, top: a.y, right: b.x, bottom: b.y };
+        }
+        view.GetScreenExt().unwrap_or_default()
+    }
+}
+
+pub(crate) fn move_caret_to_end(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
     unsafe {
         let end = range.Clone()?;
         end.Collapse(ec, TF_ANCHOR_END)?;
@@ -688,6 +648,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
     fn OnSetFocus(&self, _foreground: BOOL) -> Result<()> {
         guard(|| {
             self.shift_tap.set(None);
+            self.proofread_reset();
             self.reload_settings();
             Ok(())
         })
@@ -697,10 +658,12 @@ impl ITfKeyEventSink_Impl for Service_Impl {
         guard(|| {
             let context = context.ok()?;
             self.track_shift(wp, lp);
+            if self.proofread_wants(context, wp) {
+                return Ok(TRUE);
+            }
             let eat = self.is_caps_toggle(context, wp)
                 || self.is_full_width_toggle(context, wp)
                 || self.wanted(context, wp, lp).is_some();
-            self.forget_unless_eaten(eat, wp);
             Ok(eat.into())
         })
     }
@@ -709,6 +672,9 @@ impl ITfKeyEventSink_Impl for Service_Impl {
         guard(|| {
             let context = context.ok()?;
             self.track_shift(wp, lp);
+            if self.proofread_key(context, wp) {
+                return Ok(TRUE);
+            }
             if self.is_caps_toggle(context, wp) {
                 if !keys::is_repeat(lp) && !self.is_own_caps() {
                     self.toggle_open();
@@ -720,7 +686,6 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                 return Ok(TRUE);
             }
             let Some(key) = self.wanted(context, wp, lp) else {
-                self.forget_unless_eaten(false, wp);
                 return Ok(FALSE);
             };
             let table = self.table.borrow().clone();
@@ -791,9 +756,8 @@ impl ITfThreadMgrEventSink_Impl for Service_Impl {
     }
     fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
+            self.proofread_reset();
             self.reload_settings();
-            self.session.borrow_mut().forget();
-            self.learning.focus_changed();
             let context = self.context.borrow().clone();
             if let Some(ctx) = context {
                 let document = unsafe { ctx.GetDocumentMgr().ok() };

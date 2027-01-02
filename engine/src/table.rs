@@ -158,6 +158,11 @@ impl Table {
         &self.entries[a..b]
     }
 
+    /// 所有單字與它的字碼，不含詞組。
+    pub fn chars(&self) -> impl Iterator<Item = (String, char)> {
+        self.entries.iter().filter_map(|e| Some((decode(e.0), char::from_u32(e.1)?)))
+    }
+
     /// 字碼完全相符的字，依原表順序。
     pub fn exact(&self, code: &str) -> Vec<String> {
         let Some(key) = encode(code) else { return vec![] };
@@ -169,13 +174,6 @@ impl Table {
         let Some(key) = encode(code) else { return false };
         let span = 1 << (6 * (MAX_CODE - code.chars().count()));
         !self.range(key, key + span).is_empty()
-    }
-
-    /// 字碼以 `code` 開頭（含完全相符）的單字，可能重複；不含詞組。
-    pub fn chars_with_prefix(&self, code: &str) -> Vec<char> {
-        let Some(key) = encode(code) else { return vec![] };
-        let span = 1 << (6 * (MAX_CODE - code.chars().count()));
-        self.range(key, key + span).iter().filter_map(|e| char::from_u32(e.1)).collect()
     }
 
     /// `*` 代表任意個字根。回傳 (字, 完整字碼)，同字只留第一筆。

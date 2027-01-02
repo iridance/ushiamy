@@ -18,8 +18,6 @@ use windows_numerics::Vector2;
 const CLASS: PCWSTR = w!("UshiamyCandidates");
 const PAD: f32 = 4.0;
 const INSET: f32 = 10.0;
-/// 建議旁標示的按鍵
-const TAB: &str = "Tab";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
@@ -33,8 +31,6 @@ pub struct Model {
     pub selected: usize,
     pub page: usize,
     pub pages: usize,
-    /// 自動完成的建議，按 Tab 採用
-    pub suggestion: Option<String>,
     pub font_size: f32,
 }
 
@@ -51,12 +47,12 @@ pub fn dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     (status == ERROR_SUCCESS).then_some(value)
 }
 
-struct Colors {
+pub(crate) struct Colors {
     back: D2D1_COLOR_F,
     text: D2D1_COLOR_F,
     dim: D2D1_COLOR_F,
-    accent: D2D1_COLOR_F,
-    on_accent: D2D1_COLOR_F,
+    pub(crate) accent: D2D1_COLOR_F,
+    pub(crate) on_accent: D2D1_COLOR_F,
     dark: bool,
 }
 
@@ -66,7 +62,7 @@ fn rgb(v: u32) -> D2D1_COLOR_F {
 }
 
 impl Colors {
-    fn current() -> Colors {
+    pub(crate) fn current() -> Colors {
         let dark = dword(
             w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
             w!("AppsUseLightTheme"),
@@ -84,6 +80,22 @@ impl Colors {
             accent,
             dark,
         }
+    }
+}
+
+/// 單行文字的排版與寬度，垂直置中於 `height`
+pub(crate) fn text_layout(dwrite: &IDWriteFactory, text: &str, size: f32, height: f32) -> Result<(IDWriteTextLayout, f32)> {
+    unsafe {
+        let format = dwrite.CreateTextFormat(
+            w!("Microsoft JhengHei UI"), None, DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("zh-TW"),
+        )?;
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+        format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+        let layout = dwrite.CreateTextLayout(&wide(text), &format, 4096.0, height)?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut m)?;
+        Ok((layout, m.width))
     }
 }
 
@@ -105,8 +117,6 @@ struct Metrics {
     row: f32,
     label: f32,
     text: f32,
-    /// 建議那一行的高度，沒有時為 0
-    suggestion: f32,
     width: f32,
     height: f32,
 }
@@ -210,25 +220,8 @@ impl Drop for CandidateWindow {
 }
 
 impl Inner {
-    fn format(&self, size: f32) -> Result<IDWriteTextFormat> {
-        unsafe {
-            let format = self.dwrite.CreateTextFormat(
-                w!("Microsoft JhengHei UI"), None, DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("zh-TW"),
-            )?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            Ok(format)
-        }
-    }
-
     fn layout(&self, text: &str, size: f32, height: f32) -> Result<(IDWriteTextLayout, f32)> {
-        unsafe {
-            let layout = self.dwrite.CreateTextLayout(&wide(text), &self.format(size)?, 4096.0, height)?;
-            let mut m = DWRITE_TEXT_METRICS::default();
-            layout.GetMetrics(&mut m)?;
-            Ok((layout, m.width))
-        }
+        text_layout(&self.dwrite, text, size, height)
     }
 
     fn measure(&self, model: &Model) -> Result<Metrics> {
@@ -242,22 +235,13 @@ impl Inner {
                 hint = hint.max(self.layout(&r.hint, size * 0.7, row)?.1 + size);
             }
         }
-        let suggestion = match &model.suggestion {
-            Some(s) => {
-                text = text.max(self.layout(s, size, row)?.1);
-                hint = hint.max(self.layout(TAB, size * 0.7, row)?.1 + size);
-                row
-            }
-            None => 0.0,
-        };
         let footer = if model.pages > 1 { size * 1.4 } else { 0.0 };
         Ok(Metrics {
             row,
             label,
             text,
-            suggestion,
             width: PAD * 2.0 + INSET * 2.0 + label + text + hint,
-            height: PAD * 2.0 + row * model.rows.len() as f32 + suggestion + footer,
+            height: PAD * 2.0 + row * model.rows.len() as f32 + footer,
         })
     }
 
@@ -325,14 +309,8 @@ impl Inner {
                         draw(&r.hint, size * 0.7, x + m.label + m.text + size, y, m.row, side)?;
                     }
                 }
-                let below = PAD + m.row * model.rows.len() as f32;
-                if let Some(s) = &model.suggestion {
-                    let x = PAD + INSET + m.label;
-                    draw(s, size, x, below, m.row, &dim)?;
-                    draw(TAB, size * 0.7, x + m.text + size, below, m.row, &dim)?;
-                }
                 if model.pages > 1 {
-                    let y = below + m.suggestion;
+                    let y = PAD + m.row * model.rows.len() as f32;
                     let label = format!("‹  {} / {}  ›", model.page + 1, model.pages);
                     draw(&label, size * 0.65, PAD + INSET, y, size * 1.4, &dim)?;
                 }
