@@ -63,13 +63,13 @@ cat > page.html <<'END'
 <script>t.oninput = () => document.title = t.value</script>
 END
 for app in Safari "Google Chrome"; do
+  echo "== $app"
   [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check "file://$PWD/page.html"
   sleep 8
   at 500 420
-  "$ime" install --select; sleep 1
   typo "$app"
   title=$(osascript -e "tell application \"System Events\" to get name of windows of process \"$app\"")
-  echo "$app：$title"
+  echo "${app}：$title"
   case $title in *已經了*) ;; *) echo "FAIL $app"; status=1;; esac
   killall "$app"; sleep 1
 done
