@@ -30,7 +30,7 @@ pub enum Action {
 
 pub enum Item {
     Pick(&'static str, bool, Action),
-    /// 小標題，底下到分隔線為止的項目會縮排
+    /// 小標題，代替 Windows 版的子選單
     Header(&'static str),
     /// 只顯示、不能選：沒匯入字根表的項目，以及版本
     Disabled(&'static str),
@@ -87,19 +87,12 @@ pub fn items(s: &Shared) -> Vec<Item> {
 /// 選單項目的 tag 是 `items` 的索引 + 1。
 pub fn build(mtm: MainThreadMarker, s: &Shared) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(ushiamy_shared::NAME));
-    let mut under = false;
     for (i, item) in items(s).into_iter().enumerate() {
         let make = |label: &str, action| unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(mtm), &NSString::from_str(label), action, &NSString::new(),
             )
         };
-        under = match item {
-            Item::Header(_) => true,
-            Item::Separator => false,
-            _ => under,
-        };
-        let indent = under && !matches!(item, Item::Header(_));
         let entry = match item {
             Item::Pick(label, on, _) => {
                 let entry = make(label, Some(sel!(menuPicked:)));
@@ -116,7 +109,6 @@ pub fn build(mtm: MainThreadMarker, s: &Shared) -> Retained<NSMenu> {
             }
             Item::Separator => NSMenuItem::separatorItem(mtm),
         };
-        entry.setIndentationLevel(indent.into());
         menu.addItem(&entry);
     }
     menu
