@@ -64,7 +64,7 @@ cat > page.html <<'END'
 <meta charset=utf-8><textarea id=t autofocus style="font-size:24px;margin:150px;width:600px;height:200px"></textarea>
 <script>t.oninput = () => document.title = t.value</script>
 END
-for app in Safari "Google Chrome"; do
+for app in ${APPS:-Safari}; do
   echo "== $app"
   [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check --use-mock-keychain "file://$PWD/page.html"
   sleep 8

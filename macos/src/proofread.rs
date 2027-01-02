@@ -142,7 +142,7 @@ fn rect_of(client: &AnyObject, start: usize, len: usize) -> Option<NSRect> {
 /// 暫時：記錄應用程式回報的座標
 fn debug(client: &AnyObject, at: usize, len: usize, caret: usize) {
     use std::io::Write;
-    let mut out = format!("at={at} len={len} caret={caret} composed={:?}\n", shared().composed_at.get());
+    let mut out = format!("座標 at={at} len={len} caret={caret} composed={:?}\n", shared().composed_at.get());
     for (start, n) in [(at, len), (at, 1), (caret, 0), (caret.saturating_sub(1), 1)] {
         let mut actual = NSRange::new(0, 0);
         let rect: NSRect = unsafe { msg_send![client, firstRectForCharacterRange: NSRange::new(start, n), actualRange: &mut actual as *mut NSRange] };
@@ -158,6 +158,17 @@ fn debug(client: &AnyObject, at: usize, len: usize, caret: usize) {
         let _ = f.write_all(out.as_bytes());
     }
 }
+
+/// 暫時：診斷用，不記錄文字內容
+pub(crate) fn log(line: std::fmt::Arguments) {
+    use std::io::Write;
+    let path = crate::files::root().join("debug.txt");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1_000_000);
+        let _ = writeln!(f, "{now:06} {line}");
+    }
+}
+macro_rules! log { ($($t:tt)*) => { log(format_args!($($t)*)) } }
 
 impl Proofread {
     fn is_pending(&self) -> bool {
@@ -193,6 +204,7 @@ impl Proofread {
 
     /// 換了輸入位置、換模式或關掉功能：先前打的不再檢查
     pub fn reset(&self) {
+        log!("重設 待查={}", self.places.borrow().len());
         self.stop();
         self.hide();
         self.places.borrow_mut().clear();
@@ -290,6 +302,9 @@ impl Controller {
 
     /// 文字已經送進文件
     pub(crate) fn proofread_typed(&self, client: &AnyObject, typed: &str) {
+        let set = shared().settings.get();
+        let app: Option<Retained<NSString>> = unsafe { msg_send![client, bundleIdentifier] };
+        log!("送出 {} 單位 程式={app:?} 開啟={} 模式={:?} 選取={:?}", units(typed), set.proofread, shared().lang.get(), selection(client));
         if typed.is_empty() || !self.proofread_enabled() {
             return;
         }
@@ -331,6 +346,8 @@ impl Controller {
     fn proofread_check(&self) {
         let s = shared();
         let p = &s.proofread;
+        log!("停頓 組字中={} 待查={} 有程式={} 安全輸入={}", self.is_composing(), p.places.borrow().len(),
+            p.client.borrow().is_some(), unsafe { IsSecureEventInputEnabled() });
         if !self.proofread_enabled() || self.is_composing() {
             return;
         }
@@ -354,11 +371,15 @@ impl Controller {
     fn proofread_look(&self, client: &AnyObject, place: &Place, caret: usize) -> Look {
         let s = shared();
         let p = &s.proofread;
-        let Some(end) = settle(client, place) else { return Look::Nothing };
+        let length: isize = unsafe { msg_send![client, length] };
+        let end = settle(client, place);
+        log!("檢查 估計={} 實際={end:?} 游標={caret} 剛打={} 全長={length} 讀到={:?}", place.end, place.fresh, before(client, place.end).map(|t| units(&t)));
+        let Some(end) = end else { return Look::Nothing };
         let Some(text) = before(client, end) else { return Look::Nothing };
         p.memory.borrow_mut().prune(&text, false);
         // 先提示還沒看過的，都看過了再回頭提示略過的
         let found = (0..TIMES).find_map(|times| typo::find(&text, place.fresh, |t| p.memory.borrow().skips(&text, t, times)));
+        log!("錯詞={}", found.is_some());
         let Some(typo) = found else { return Look::Nothing };
         let (at, len) = (end - typo.back, units(&typo.wrong));
         let inside = caret > at && caret < at + len;
@@ -375,6 +396,7 @@ impl Controller {
         let up = |word| up_to(&text, &typo, word).unwrap_or_default();
         let place = (up(&typo.wrong), up(&typo.right));
         p.memory.borrow_mut().count(place.0.clone(), &text);
+        log!("已顯示 框={rect:?} 層級={level}");
         p.tip.replace(Some(Tip { typo, at, caret, place }));
         self.proofread_timer(WATCH, true, Controller::proofread_watch);
         Look::Shown
@@ -387,6 +409,7 @@ impl Controller {
         let Some(client) = p.client.borrow().clone() else { return p.reset() };
         let shown_at = p.tip.borrow().as_ref().map(|t| t.caret);
         if shown_at != caret(&client) {
+            log!("收起 原本={shown_at:?} 現在={:?}", caret(&client));
             p.hide();
             self.proofread_wait();
         }
