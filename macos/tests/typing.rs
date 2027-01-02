@@ -444,30 +444,36 @@ mod mac {
         let checked = |title: &str| {
             menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目").state() == NSControlStateValueOn
         };
-        let common = "全形（Shift+空白鍵）|Shift+字母輸出小寫英文|提示簡碼（,,SP）||錯字修正 (beta)|\
-                      顯示提示（空白鍵套用）||候選字大小|小|中|大|特大||編輯自訂詞…|匯入字根表…||";
-        let common = format!("{common}版本 {}", env!("CARGO_PKG_VERSION"));
-        app.check("只有繁體時不列出模式", titles(), common.clone());
-        pick("Shift+字母輸出小寫英文");
+        // 和 Windows 版的右鍵選單相同，子選單改成小標題
+        let all = format!(
+            "繁體中文|簡體中文|打繁出簡|日文||全形（Shift+空白鍵）|SHIFT輸出|大寫英文 (A)|小寫英文 (a)||\
+             候選字大小|小|中|大|特大|提示字碼|簡碼|注音||\
+             錯字修正 (beta)|顯示提示（空白鍵）|停 0.3 秒|停 0.5 秒|停 0.8 秒||編輯自訂詞…|匯入字根表…||版本 {}",
+            env!("CARGO_PKG_VERSION"),
+        );
+        app.check("選單內容", titles(), all.clone());
+        // 沒有動作的項目由系統顯示成灰色
+        let usable = |title: &str| menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目").action().is_some();
+        app.check("沒匯入的呈灰色", ["繁體中文", "日文", "注音"].map(usable), [true, false, false]);
+        pick("小寫英文 (a)");
         app.check("選單可改設定", shared().settings.get().shift_lowercase, true);
-        app.check("選單顯示勾選", checked("Shift+字母輸出小寫英文"), true);
-        pick("Shift+字母輸出小寫英文");
-        app.check("再選一次即關閉", shared().settings.get().shift_lowercase, false);
+        app.check("選單顯示勾選", checked("小寫英文 (a)"), true);
+        pick("大寫英文 (A)");
+        app.check("選單可改回來", shared().settings.get().shift_lowercase, false);
         let hints = shared().hints.get();
         app.typing(",,sp");
         app.expect("簡碼指令不輸出文字", "");
-        app.check("指令改變後選單跟著變", (shared().hints.get(), checked("提示簡碼（,,SP）")), (!hints, !hints));
+        app.check("指令改變後選單跟著變", (shared().hints.get(), checked("簡碼")), (!hints, !hints));
 
         app.open("");
         app.typing("c d ");
         app.tip("關閉時不提示", None);
-        app.check("關閉時不列出停頓時間", titles().contains("停 0.5 秒"), false);
-        pick("顯示提示（空白鍵套用）");
+        pick("顯示提示（空白鍵）");
         pick("停 0.3 秒");
         app.check("選單可改停頓時間", (shared().settings.get().proofread_delay, checked("停 0.3 秒")), (300, true));
         shared().set_proofread_delay(100);
         proofread(&app);
-        pick("顯示提示（空白鍵套用）");
+        pick("顯示提示（空白鍵）");
         app.open("");
         user_words(&app);
 
@@ -477,7 +483,7 @@ mod mac {
         std::fs::copy(tables.join(Lang::Traditional.file_name()), tables.join(Lang::Japanese.file_name())).expect("複製");
         let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*old] };
         app.check("內容改變後項目不會對錯", shared().settings.get().font_size, 28);
-        app.check("有兩種字根表時列出模式", titles(), format!("繁體中文|日文||{common}"));
+        app.check("匯入後就能選", (titles(), usable("日文")), (all, true));
         pick("日文");
         app.check("選單可切換模式", shared().lang.get(), Lang::Japanese);
 
