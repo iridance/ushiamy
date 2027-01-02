@@ -46,12 +46,12 @@ fn styled(text: &str, size: f64, color: &NSColor) -> Retained<NSAttributedString
     }
 }
 
-fn width(text: &str, size: f64) -> f64 {
+pub(crate) fn width(text: &str, size: f64) -> f64 {
     styled(text, size, &NSColor::labelColor()).size().width.ceil()
 }
 
 /// 垂直置中畫在 y..y+height 之間
-fn draw(text: &str, size: f64, x: f64, y: f64, height: f64, color: &NSColor) {
+pub(crate) fn draw(text: &str, size: f64, x: f64, y: f64, height: f64, color: &NSColor) {
     let text = styled(text, size, color);
     text.drawAtPoint(NSPoint::new(x, y + (height - text.size().height) / 2.0));
 }
@@ -191,25 +191,9 @@ pub struct Panel {
 impl Panel {
     pub fn new(mtm: MainThreadMarker, on_click: Box<dyn Fn(usize)>) -> Panel {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-            NSPanel::alloc(mtm),
-            frame,
-            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-            NSBackingStoreType::Buffered,
-            true,
-        );
         let view = CandidateView::alloc(mtm).set_ivars(ViewState { model: RefCell::default(), on_click });
         let view: Retained<CandidateView> = unsafe { msg_send![super(view), initWithFrame: frame] };
-        unsafe { panel.setReleasedWhenClosed(false) };
-        panel.setOpaque(false);
-        panel.setBackgroundColor(Some(&NSColor::clearColor()));
-        panel.setHasShadow(true);
-        panel.setHidesOnDeactivate(false);
-        panel.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary,
-        );
-        panel.setContentView(Some(&view));
-        Panel { panel, view }
+        Panel { panel: floating(mtm, &view), view }
     }
 
     /// `caret` 是組字文字的螢幕座標（原點在左下）；`level` 是輸入欄位所在視窗的層級。
@@ -251,8 +235,29 @@ impl Panel {
     }
 }
 
+/// 不搶焦點、沒有邊框的浮動面板
+pub(crate) fn floating(mtm: MainThreadMarker, view: &NSView) -> Retained<NSPanel> {
+    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+        NSPanel::alloc(mtm),
+        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0)),
+        NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+        NSBackingStoreType::Buffered,
+        true,
+    );
+    unsafe { panel.setReleasedWhenClosed(false) };
+    panel.setOpaque(false);
+    panel.setBackgroundColor(Some(&NSColor::clearColor()));
+    panel.setHasShadow(true);
+    panel.setHidesOnDeactivate(false);
+    panel.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary,
+    );
+    panel.setContentView(Some(view));
+    panel
+}
+
 /// 游標所在螢幕的可用範圍
-fn visible_area(mtm: MainThreadMarker, caret: NSRect) -> NSRect {
+pub(crate) fn visible_area(mtm: MainThreadMarker, caret: NSRect) -> NSRect {
     let inside = |r: NSRect| {
         let p = caret.origin;
         p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height

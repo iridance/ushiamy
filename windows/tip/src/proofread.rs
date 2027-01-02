@@ -9,11 +9,10 @@ use crate::service::{Service, Service_Impl, caret, is_disabled, move_caret_to_en
 use crate::window::wide;
 use crate::keys;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use ushiamy_engine::Lang;
-use ushiamy_engine::typo::{self, Typo};
+use ushiamy_engine::typo::{self, Memory, TIMES, Typo, up_to};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -23,12 +22,8 @@ use windows_core::{ComObject, IUnknown, IUnknownImpl, Interface, Ref, Result};
 
 /// 多久看一次 AI 有沒有答案（毫秒）
 const POLL: u32 = 50;
-/// 最多記住幾處提示過的地方
-const REMEMBER: usize = 64;
 /// 最多記住幾處還沒檢查完的地方
 const PLACES: usize = 8;
-/// 沒理會提示、繼續打字時，同一處最多提示幾次
-const TIMES: u32 = 3;
 
 #[derive(Default)]
 pub struct Proofread {
@@ -42,10 +37,7 @@ pub struct Proofread {
     older: RefCell<Vec<(ITfRange, usize)>>,
     tip: RefCell<Option<Tip>>,
     bubble: RefCell<Option<Rc<Bubble>>>,
-    /// 提示過的地方與次數。記的是從取到的文字開頭到那個詞為止，別處的同一個詞才不會被擋住
-    seen: RefCell<Vec<(String, u32)>>,
-    /// 按 Esc 關掉的錯詞，之後不再提示
-    dismissed: RefCell<HashSet<String>>,
+    memory: RefCell<Memory>,
     /// 最近一次問 AI 的文字與答案
     question: RefCell<Option<Question>>,
 }
@@ -145,18 +137,6 @@ fn locate(ec: u32, text: &str, end: &ITfRange, typo: &Typo) -> Result<Option<ITf
     }
 }
 
-/// 從 `text` 開頭到錯詞為止，以 `word` 取代錯詞
-fn up_to(text: &str, typo: &Typo, word: &str) -> Option<String> {
-    let units = wide(text);
-    let at = units.len().checked_sub(typo.back)?;
-    Some(String::from_utf16_lossy(&units[..at]) + word)
-}
-
-/// 記下的 `seen` 是不是現在 `text` 裡的 `place`。文字夠長時，繼續打字會讓開頭往後移。
-fn is_same(seen: &str, place: &str, text: &str) -> bool {
-    seen == place || wide(text).len() >= typo::LOOK_BACK && seen.ends_with(place)
-}
-
 /// `caret` 是不是在 `old` 之後 `most` 個單位以內。換行可能算兩個，所以多留一點。
 fn follows(ec: u32, old: &ITfRange, caret: &ITfRange, most: usize) -> Result<bool> {
     unsafe {
@@ -173,49 +153,6 @@ fn follows(ec: u32, old: &ITfRange, caret: &ITfRange, most: usize) -> Result<boo
 }
 
 impl Proofread {
-    /// 這個詞關掉過，或這一處提示超過 `times` 次
-    fn skips(&self, text: &str, typo: &Typo, times: u32) -> bool {
-        if self.dismissed.borrow().contains(&typo.wrong) {
-            return true;
-        }
-        let Some(place) = up_to(text, typo, &typo.wrong) else { return true };
-        self.seen.borrow().iter().any(|(s, n)| *n > times && is_same(s, &place, text))
-    }
-
-    /// 記下這一處又提示了一次
-    fn count(&self, place: String, text: &str) {
-        let mut seen = self.seen.borrow_mut();
-        if let Some((_, n)) = seen.iter_mut().find(|(s, _)| is_same(s, &place, text)) {
-            *n += 1;
-            return;
-        }
-        if seen.len() >= REMEMBER {
-            seen.remove(0);
-        }
-        seen.push((place, 1));
-    }
-
-    /// 改好之後：後面各處的開頭跟著變，改好的詞也不要再建議改回去
-    fn replaced(&self, old: &str, new: String) {
-        let mut seen = self.seen.borrow_mut();
-        seen.retain(|(s, _)| s != old);
-        for (s, _) in seen.iter_mut() {
-            if let Some(rest) = s.strip_prefix(old) {
-                *s = format!("{new}{rest}");
-            }
-        }
-        seen.push((new, TIMES));
-    }
-
-    /// 已經改掉或送出的地方不用再記，重打時才會從頭提示。文字太長時看不到開頭，無法判斷。
-    fn prune(&self, text: &str, erasing: bool) {
-        if wide(text).len() < typo::LOOK_BACK {
-            // 在後面的地方：正在刪就不算了，否則可能只是游標在前面
-            let after = |s: &str| !erasing && !text.is_empty() && s.starts_with(text);
-            self.seen.borrow_mut().retain(|(s, _)| after(s) || text.starts_with(s.as_str()) && !(erasing && s == text));
-        }
-    }
-
     fn is_pending(&self) -> bool {
         self.fresh.get() > 0 || !self.older.borrow().is_empty()
     }
@@ -335,11 +272,11 @@ impl Service_Impl {
     /// 檢查 `at` 之前剛打的 `fresh` 個單位。回傳 false 代表這一處沒有要提示的了。
     fn proofread_look(&self, context: &ITfContext, ec: u32, at: ITfRange, fresh: usize) -> Result<bool> {
         let Some(text) = text_before(ec, &at)?.filter(|_| !is_private(context, ec, &at)) else { return Ok(false) };
-        self.proofread.prune(&text, false);
+        self.proofread.memory.borrow_mut().prune(&text, false);
         let mut found = None;
         // 先提示還沒看過的，都看過了再回頭提示略過的
         for times in 0..TIMES {
-            found = typo::find(&text, fresh, |t| self.proofread.skips(&text, t, times));
+            found = typo::find(&text, fresh, |t| self.proofread.memory.borrow().skips(&text, t, times));
             if found.is_none() && self.settings().proofread_ai {
                 let Some(answer) = self.proofread_ask(&text, fresh, times) else {
                     self.proofread_wait(POLL);
@@ -367,7 +304,7 @@ impl Service_Impl {
         });
         let place = |word| up_to(&text, &typo, word).unwrap_or_default();
         let place = (place(&typo.wrong), place(&typo.right));
-        self.proofread.count(place.0.clone(), &text);
+        self.proofread.memory.borrow_mut().count(place.0.clone(), &text);
         self.proofread.tip.replace(Some(Tip { context: context.clone(), typo, end, place, sink }));
         Ok(true)
     }
@@ -376,7 +313,7 @@ impl Service_Impl {
     fn proofread_ask(&self, text: &str, fresh: usize, times: u32) -> Option<Option<Typo>> {
         let old = self.proofread.question.take().filter(|q| q.covers(text, fresh));
         let mut question = old.unwrap_or_else(|| Question::new(text.to_string(), fresh));
-        let found = question.poll().map(|typos| typos.iter().find(|t| !self.proofread.skips(text, t, times)).cloned());
+        let found = question.poll().map(|typos| typos.iter().find(|t| !self.proofread.memory.borrow().skips(text, t, times)).cloned());
         self.proofread.question.replace(Some(question));
         found
     }
@@ -420,7 +357,7 @@ impl Service_Impl {
         self.proofread.fresh.set(0);
         self.proofread.passed.set(0);
         drop((self.proofread.end.take(), self.proofread.older.take()));
-        self.proofread.seen.borrow_mut().clear();
+        self.proofread.memory.borrow_mut().forget_places();
         let question = self.proofread.question.take();
         drop(question);
         self.proofread_hide();
@@ -455,8 +392,8 @@ impl Service_Impl {
             let (this, ctx) = (self.to_object(), context.clone());
             let prune = move |ec| {
                 match before_caret(&ctx, ec)? {
-                    Some((text, _)) => this.proofread.prune(&text, true),
-                    None => this.proofread.seen.borrow_mut().clear(),
+                    Some((text, _)) => this.proofread.memory.borrow_mut().prune(&text, true),
+                    None => this.proofread.memory.borrow_mut().forget_places(),
                 }
                 Ok(())
             };
@@ -474,7 +411,7 @@ impl Service_Impl {
         }
         if wp.0 as u16 == VK_ESCAPE.0 {
             if let Some(tip) = self.proofread_hide() {
-                self.proofread.dismissed.borrow_mut().insert(tip.typo.wrong);
+                self.proofread.memory.borrow_mut().dismiss(tip.typo.wrong);
             }
             self.proofread_next();
         } else {
@@ -486,7 +423,7 @@ impl Service_Impl {
     /// 套用目前的提示（空白鍵或點氣泡）
     fn proofread_accept(&self) {
         let Some(Tip { context, typo, end, place, .. }) = self.proofread_hide() else { return };
-        self.proofread.replaced(&place.0, place.1);
+        self.proofread.memory.borrow_mut().replaced(&place.0, place.1);
         let (this, ctx) = (self.to_object(), context.clone());
         let _ = self.edit(
             &context,

@@ -103,7 +103,7 @@ impl Switch {
             Switch::ShiftLowercase => "Shift+字母輸出小寫英文",
             Switch::ShowHints => "提示簡碼",
             Switch::ShowPhonetics => "提示注音",
-            Switch::Proofread => "錯字修正（按空白鍵套用，beta，只有 Windows 版的繁體模式）",
+            Switch::Proofread => "錯字修正（按空白鍵套用，beta，只有繁體模式）",
             Switch::ProofreadAi => "錯字修正也用 AI 檢查（beta，在這台電腦上執行）",
         }
     }

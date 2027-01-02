@@ -11,6 +11,9 @@ use objc2_foundation::NSString;
 use ushiamy_engine::Lang;
 use ushiamy_shared::Switch;
 
+const VERSION: &str = concat!("版本 ", env!("CARGO_PKG_VERSION"));
+/// 錯字修正要停多久才出現
+const DELAYS: [(&str, u32); 3] = [("停 0.3 秒", 300), ("停 0.5 秒", 500), ("停 0.8 秒", 800)];
 const FONT_SIZES: [(&str, u32); 4] = [("小", 15), ("中", 18), ("大", 22), ("特大", 28)];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,8 +22,9 @@ pub enum Action {
     FullWidth,
     Set(Switch, bool),
     FontSize(u32),
+    /// 錯字修正的停頓時間（毫秒）
+    Delay(u32),
     Import,
-    Reimport,
     UserDict,
 }
 
@@ -47,7 +51,6 @@ pub fn items(s: &Shared) -> Vec<Item> {
             shown(several && files::exists(lang), item)
         })
         .collect();
-    let imported = files::last_source().is_some();
     out.extend([
         shown(several, Separator),
         Pick("全形（Shift+空白鍵）", s.full_width.get(), Action::FullWidth),
@@ -56,14 +59,18 @@ pub fn items(s: &Shared) -> Vec<Item> {
         toggle("提示簡碼（,,SP）", Switch::ShowHints, s.hints.get()),
         shown(files::has_phonetics(), toggle("提示注音", Switch::ShowPhonetics, set.show_phonetics)),
         Separator,
-        Header("候選字大小"),
+        Header("錯字修正 (beta)"),
+        toggle("顯示提示（空白鍵套用）", Switch::Proofread, set.proofread),
     ]);
+    out.extend(DELAYS.map(|(label, n)| shown(set.proofread, Pick(label, set.proofread_delay == n, Action::Delay(n)))));
+    out.extend([Separator, Header("候選字大小")]);
     out.extend(FONT_SIZES.map(|(label, n)| Pick(label, set.font_size == n, Action::FontSize(n))));
     out.extend([
         Separator,
-        shown(imported, Pick("編輯自訂詞…", false, Action::UserDict)),
-        shown(imported, Pick("套用自訂詞", false, Action::Reimport)),
+        Pick("編輯自訂詞…", false, Action::UserDict),
         Pick("匯入字根表…", false, Action::Import),
+        Separator,
+        Header(VERSION),
     ]);
     out
 }

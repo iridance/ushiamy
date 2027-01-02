@@ -1,4 +1,4 @@
-use ushiamy_engine::typo::{Typo, find};
+use ushiamy_engine::typo::{Memory, TIMES, Typo, find, up_to};
 
 fn typo(text: &str, fresh: usize) -> Option<(usize, String)> {
     find(text, fresh, |_| false).map(|Typo { back, right, .. }| (back, right))
@@ -39,4 +39,25 @@ fn keeps_words_that_only_look_wrong() {
 #[test]
 fn skips_dismissed() {
     assert_eq!(find("自已己經", 0, |t| t.wrong == "自已").map(|t| t.wrong), Some("己經".into()));
+}
+
+#[test]
+fn remembers_ignored_and_dismissed() {
+    let text = "我己經到了";
+    let found = find(text, 0, |_| false).unwrap();
+    let place = up_to(text, &found, &found.wrong).unwrap();
+    assert_eq!(place, "我己經");
+    let mut memory = Memory::default();
+    for times in 0..TIMES {
+        assert!(!memory.skips(text, &found, times));
+        memory.count(place.clone(), text);
+        assert!(memory.skips(text, &found, times));
+    }
+    // 刪到那個詞再重打，就從頭提示
+    memory.prune(&place, true);
+    assert!(!memory.skips(text, &found, 0));
+    // 換了位置仍記得關掉的詞
+    memory.dismiss(found.wrong.clone());
+    memory.forget_places();
+    assert!(memory.skips(text, &found, TIMES));
 }
