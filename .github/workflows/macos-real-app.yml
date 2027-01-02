@@ -27,7 +27,7 @@ jobs:
         run: |
           gh run download "$RUN_ID" -n installer-macos -D pkg
           sudo installer -pkg pkg/Ushiamy.pkg -target /
-          printf '%%chardef begin\nna 測\nna 試\nnab 蝦\n%%chardef end\n' > test.cin
+          printf '%%chardef begin\nna 測\nna 試\nnab 蝦\nc 己\nd 經\ne 了\n%%chardef end\n' > test.cin
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" import test.cin
           "/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy" status
           spctl -a -vv "/Library/Input Methods/Ushiamy.app" 2>&1 || true

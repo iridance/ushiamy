@@ -18,6 +18,9 @@ at 656 731; shot 2-加入 # ＋
 key 125; key 126; shot 3-換語言再換回來
 at 1185 675; shot 4-已加入
 "$ime" status
+# 錯字修正預設關閉；設定要在輸入法啟動前寫入
+defaults write io.github.iridance.inputmethod.Ushiamy Proofread -int 1
+killall Ushiamy 2>/dev/null; sleep 1
 "$ime" install --select || exit 1
 killall "System Settings"
 
@@ -26,4 +29,13 @@ key 45; key 0; shot 5-組字中
 key 49; shot 6-已送出
 key 1 "using command down"; sleep 2; shot 7-已存檔
 echo "打出的字：$(cat note.txt)"
-grep -q 測 note.txt
+grep -q 測 note.txt || exit 1
+
+# 錯字修正：己經了 → 停頓後出現提示 → 空白鍵套用
+for k in 8 49 2 49 14 49; do key $k; done
+sleep 1; shot 8-錯字提示
+key 49; shot 9-已套用
+key 1 "using command down"; sleep 2
+echo "套用後：$(cat note.txt)"
+pgrep -lx Ushiamy; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
+grep -q 已經了 note.txt
