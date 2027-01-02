@@ -4,8 +4,10 @@
 set -u
 shots=$1; mkdir -p "$shots"
 ime="/Library/Input Methods/Ushiamy.app/Contents/MacOS/Ushiamy"
-at() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >/dev/null; sleep 2; }
-key() { osascript -e "tell application \"System Events\" to key code $1 ${2:-}"; sleep 0.5; }
+# 程式沒有回應時不要一直等
+osa() { perl -e 'alarm 20; exec @ARGV' osascript "$@"; }
+at() { osa -e "tell application \"System Events\" to click at {$1, $2}" >/dev/null; sleep 2; }
+key() { osa -e "tell application \"System Events\" to key code $1 ${2:-}"; sleep 0.5; }
 shot() { sleep 1; screencapture -x "$shots/$1.png"; }
 
 defaults write -g AppleLanguages '("zh-Hant-TW", "en-US")'
@@ -32,15 +34,15 @@ grep -q 測 note.txt || exit 1
 # 錯字修正預設關閉，從選單列的輸入法選單開啟
 status=0
 setting() { defaults read io.github.iridance.inputmethod.Ushiamy Proofread 2>/dev/null || echo 沒有設定; }
-osascript -e 'tell application "System Events" to get {name, menu bar items of menu bars} of (processes whose name contains "TextInput")'
-osascript <<'END' &
+osa -e 'tell application "System Events" to get {name, menu bar items of menu bars} of (processes whose name contains "TextInput")'
+osa <<'END' &
 tell application "System Events" to tell process "TextInputMenuAgent"
   click menu bar item 1 of menu bar (count of menu bars)
 end tell
 END
 sleep 3; shot 8-選單
-osascript -e 'tell application "System Events" to tell process "TextInputMenuAgent" to get {name, enabled} of menu items of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
-osascript -e 'tell application "System Events" to tell process "TextInputMenuAgent" to click (first menu item whose name contains "顯示提示") of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
+osa -e 'tell application "System Events" to tell process "TextInputMenuAgent" to get {name, enabled} of menu items of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
+osa -e 'tell application "System Events" to tell process "TextInputMenuAgent" to click (first menu item whose name contains "顯示提示") of menu 1 of menu bar item 1 of menu bar (count of menu bars)'
 sleep 2; shot 9-點選後
 echo "選單設定後：$(setting)"
 if [ "$(setting)" != 1 ]; then
@@ -52,7 +54,7 @@ fi
 
 # 己經了 → 停頓後出現提示 → 空白鍵套用
 typo() { for k in 8 49 2 49 14 49; do key $k; done; sleep 1; shot "$1-提示"; key 49; shot "$1-套用"; }
-osascript -e 'tell application "TextEdit" to activate'; sleep 2
+osa -e 'tell application "TextEdit" to activate'; sleep 2
 typo 文字編輯
 key 1 "using command down"; sleep 2
 echo "文字編輯：$(cat note.txt)"
@@ -64,13 +66,14 @@ cat > page.html <<'END'
 END
 for app in Safari "Google Chrome"; do
   echo "== $app"
-  [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check "file://$PWD/page.html"
+  [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check --use-mock-keychain "file://$PWD/page.html"
   sleep 8
-  at 500 420
+  [ "$app" = Safari ] && at 500 420
   typo "$app"
-  title=$(osascript -e "tell application \"System Events\" to get name of windows of process \"$app\"")
+  title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
   echo "${app}：$title"
   case $title in *已經了*) ;; *) echo "FAIL $app"; status=1;; esac
   killall "$app"; sleep 1
 done
+cat ~/Library/"Application Support"/Ushiamy/debug.txt 2>/dev/null
 exit $status

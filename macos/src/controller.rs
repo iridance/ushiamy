@@ -236,7 +236,9 @@ impl Controller {
                 msg_send![client, attributesForCharacterIndex: 0usize, lineHeightRectangle: &mut caret];
             msg_send![client, windowLevel]
         };
-        if caret.origin == NSPoint::new(0.0, 0.0) {
+        if caret.origin != NSPoint::new(0.0, 0.0) {
+            s.composed_at.set(Some(caret));
+        } else {
             caret.origin = NSEvent::mouseLocation(); // 應用程式沒有提供游標位置
         }
         panel.show(mtm, model, caret, level as NSInteger);

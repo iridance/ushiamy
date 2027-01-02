@@ -139,6 +139,26 @@ fn rect_of(client: &AnyObject, start: usize, len: usize) -> Option<NSRect> {
     (rect.size.height > 0.0 && rect.origin.x.is_finite() && rect.origin.y.is_finite()).then_some(rect)
 }
 
+/// 暫時：記錄應用程式回報的座標
+fn debug(client: &AnyObject, at: usize, len: usize, caret: usize) {
+    use std::io::Write;
+    let mut out = format!("at={at} len={len} caret={caret} composed={:?}\n", shared().composed_at.get());
+    for (start, n) in [(at, len), (at, 1), (caret, 0), (caret.saturating_sub(1), 1)] {
+        let mut actual = NSRange::new(0, 0);
+        let rect: NSRect = unsafe { msg_send![client, firstRectForCharacterRange: NSRange::new(start, n), actualRange: &mut actual as *mut NSRange] };
+        let bare: NSRect = unsafe { msg_send![client, firstRectForCharacterRange: NSRange::new(start, n), actualRange: null_mut::<NSRange>()] };
+        out += &format!("first {start}+{n}: {rect:?} actual={actual:?} null={bare:?}\n");
+    }
+    for index in [0, at, caret] {
+        let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![client, attributesForCharacterIndex: index, lineHeightRectangle: &mut rect] };
+        out += &format!("attributes {index}: {rect:?}\n");
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::files::root().join("debug.txt")) {
+        let _ = f.write_all(out.as_bytes());
+    }
+}
+
 impl Proofread {
     fn is_pending(&self) -> bool {
         !self.places.borrow().is_empty()
@@ -345,6 +365,7 @@ impl Controller {
         if inside || caret != at + len && repeatable(client, caret).is_none() {
             return Look::Later;
         }
+        debug(client, at, len, caret);
         let (Some(rect), Some(mtm)) = (rect_of(client, at, len), MainThreadMarker::new()) else { return Look::Nothing };
         let level: i32 = unsafe { msg_send![client, windowLevel] };
         let bubble = p.bubble.borrow_mut().get_or_insert_with(|| Rc::new(Bubble::new(mtm, Box::new(clicked)))).clone();
