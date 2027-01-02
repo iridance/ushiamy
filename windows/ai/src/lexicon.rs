@@ -1,4 +1,4 @@
-//! 提出候選：字庫的錯詞、易混字、同音字（不分聲調）、蝦米拼錯的字，再依詞頻排序。只負責提出，要不要改由模型判斷。
+//! 提出候選：字庫的錯詞、易混字、同音字（不分聲調）、錯拼字，再依詞頻排序。只負責提出，要不要改由模型判斷。
 
 use std::collections::{HashMap, HashSet};
 use ushiamy_engine::{Table, slip};
@@ -7,7 +7,7 @@ use ushiamy_engine::{Table, slip};
 const EXTRA: usize = 12;
 /// 同一個位置最多幾個
 const EACH: usize = 2;
-/// 蝦米拼錯的名額另外算，才不會擠掉易混字與同音字
+/// 錯拼字的名額另外算，才不會擠掉易混字與同音字
 const EXTRA_SLIPS: usize = 4;
 /// 詞庫裡出現次數比這少的字不當候選
 const RARE: u32 = 5;
@@ -21,7 +21,7 @@ pub struct Edit {
     pub new: String,
     /// 來自字庫的錯詞
     pub known: bool,
-    /// 來自蝦米拼錯
+    /// 來自錯拼字
     pub slip: bool,
 }
 
@@ -63,7 +63,7 @@ impl Text {
 }
 
 impl Lexicon {
-    /// `phonetics` 與 `table`：匯入的讀音資料與字根表；沒有時就少了同音字與拼錯的字。
+    /// `phonetics` 與 `table`：匯入的讀音資料與字根表；沒有時就少了同音字與錯拼字。
     pub fn new(phonetics: Option<&str>, table: &Table) -> Self {
         let mut count = HashMap::new();
         for line in include_str!("../../../engine/data/phrase.occ").lines() {
