@@ -75,15 +75,21 @@ t.oninput = () => document.title = last.innerText;
 END
 log=~/Library/"Application Support"/Ushiamy/debug.txt
 for app in Safari "Google Chrome" "Microsoft Edge"; do
-  for page in page editor; do
+  for page in page editor 網址列; do
     echo "== $app $page"; : > "$log"
+    file=$page.html; [ "$page" = 網址列 ] && file=page.html
     if [ "$app" = Safari ]; then
-      open -a Safari $page.html
+      open -a Safari "$file"
     else
       "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
-        --user-data-dir="$PWD/profile-$app" "file://$PWD/$page.html" >/dev/null 2>&1 &
+        --user-data-dir="$PWD/profile-$app" "file://$PWD/$file" >/dev/null 2>&1 &
     fi
-    sleep 7; typo "$app-$page"
+    sleep 7
+    if [ "$page" = 網址列 ]; then
+      key 37 "using command down"; typo "$app-$page"  # 結果看截圖與紀錄
+      cat "$log"; killall "$app"; sleep 2; continue
+    fi
+    typo "$app-$page"
     title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
     echo "${app} ${page}：$title"
     case $title in *已經了*) ;; *) echo "FAIL $app $page"; status=1;; esac
