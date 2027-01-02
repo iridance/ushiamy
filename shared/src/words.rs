@@ -1,8 +1,7 @@
 //! 使用者自己的自訂詞檔。輸入法載入字根表時直接讀取，不編進所有使用者共用的字根表。
 //!
 //! 放在 `%USERPROFILE%\.ushiamy\words\user.txt`，理由和設定檔相同（見 registry.rs）。
-//! 市集 App（AppContainer）預設讀不到使用者資料夾，所以單獨放一個資料夾並開放讀取；
-//! 不可和 learn 放在一起，學到的詞不給那些程式看。
+//! 市集 App（AppContainer）預設讀不到使用者資料夾，所以單獨放一個資料夾並開放讀取。
 
 use std::fs;
 use std::io::{Error, ErrorKind, Result};

@@ -1,0 +1,42 @@
+use ushiamy_engine::typo::{Typo, find};
+
+fn typo(text: &str, fresh: usize) -> Option<(usize, String)> {
+    find(text, fresh, |_| false).map(|Typo { back, right, .. }| (back, right))
+}
+
+#[test]
+fn finds_typo_in_last_segment() {
+    assert_eq!(typo("我以經到家了", 0), Some((5, "已經".into())));
+    assert_eq!(typo("我以經到家了，", 0), Some((6, "已經".into())));
+    assert_eq!(typo("我己經", 0), Some((2, "已經".into())));
+    assert_eq!(typo("我已經到家了。", 0), None);
+    assert_eq!(typo("", 0), None);
+    assert_eq!(typo("，。 ", 99), None);
+}
+
+#[test]
+fn earlier_segments_only_when_fresh() {
+    let text = "他己經走了，所以我回家。";
+    assert_eq!(typo(text, 0), None);
+    assert_eq!(typo(text, 7), None);
+    assert_eq!(typo(text, 8), Some((11, "已經".into())));
+    // 有好幾個時先提示最前面的
+    assert_eq!(typo("我己經說過，自已來", 9), Some((8, "已經".into())));
+}
+
+#[test]
+fn counts_utf16_units() {
+    assert_eq!(typo("己經😀了", 0), Some((5, "已經".into())));
+}
+
+#[test]
+fn keeps_words_that_only_look_wrong() {
+    assert_eq!(typo("從這裡可以經過公園", 0), None);
+    assert_eq!(typo("但我們卻不懂的珍惜，", 0), None);
+    assert_eq!(typo("連想都沒想", 0), None);
+}
+
+#[test]
+fn skips_dismissed() {
+    assert_eq!(find("自已己經", 0, |t| t.wrong == "自已").map(|t| t.wrong), Some("己經".into()));
+}

@@ -12,6 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, PCWSTR, Result, w};
 
 const VERSION: &str = concat!("版本 ", env!("CARGO_PKG_VERSION"));
+/// 錯字修正要停多久才出現
+const DELAYS: [(&str, u32); 3] = [("停 0.3 秒", 300), ("停 0.5 秒", 500), ("停 0.8 秒", 800)];
 const FONT_SIZES: [(&str, u32); 4] = [("小", 15), ("中", 18), ("大", 22), ("特大", 28)];
 
 #[derive(Clone, Copy)]
@@ -20,6 +22,7 @@ enum Action {
     Set(Switch, bool),
     FullWidth,
     FontSize(u32),
+    Delay(u32),
     /// 以這些參數執行設定程式
     Setup(&'static str),
 }
@@ -96,19 +99,17 @@ fn items(service: &Service) -> Vec<Item> {
             ],
         ),
         Item::Separator,
-        Item::Sub("自動完成 (beta)", {
+        Item::Sub("錯字修正 (beta)", {
             let mut sub = vec![
-                toggle("顯示建議\tTab", Switch::Suggest, s.suggest),
-                toggle("從打字內容學習", Switch::Learn, s.learn),
+                toggle("顯示提示\t空白鍵", Switch::Proofread, s.proofread),
+                if crate::ai::is_installed() {
+                    toggle("用 AI 檢查", Switch::ProofreadAi, s.proofread_ai)
+                } else {
+                    Item::Disabled("用 AI 檢查")
+                },
+                Item::Separator,
             ];
-            if tables::setup().is_some() {
-                sub.extend([
-                    Item::Separator,
-                    Item::Command("檢視學到的詞…", Action::Setup("learned")),
-                    Item::Command("編輯排除的詞…", Action::Setup("exclude")),
-                    Item::Command("全部清除…", Action::Setup("forget")),
-                ]);
-            }
+            sub.extend(DELAYS.map(|(label, n)| Item::Radio(label, s.proofread_delay == n, Action::Delay(n))));
             sub
         }),
     ]);
@@ -167,13 +168,8 @@ pub fn show(service: &Service, at: &POINT) -> Result<()> {
         Some(&Action::Set(switch, on)) => service.set_switch(switch, on),
         Some(Action::FullWidth) => service.toggle_full_width(),
         Some(&Action::FontSize(size)) => service.set_font_size(size),
-        Some(&Action::Setup(args)) => {
-            // 剛打的字還沒寫入，不先存檔的話清單上看不到
-            if args == "learned" {
-                service.save_learned();
-            }
-            run_setup(args);
-        }
+        Some(&Action::Delay(ms)) => service.set_proofread_delay(ms),
+        Some(&Action::Setup(args)) => run_setup(args),
         None => {}
     }
     Ok(())

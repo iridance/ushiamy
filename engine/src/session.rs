@@ -1,9 +1,7 @@
 //! 按鍵狀態機：吃按鍵，吐出要送出的文字與目前組字狀態。
 
 use crate::table::{Table, is_primary_root, is_root};
-use crate::learn::{Learned, is_han};
-use crate::{Lang, MAX_CODE, PAGE, phonetics, suggest};
-use std::rc::Rc;
+use crate::{Lang, MAX_CODE, PAGE, phonetics};
 
 /// 加Ｖ輔助選字：分別代表第 1-8 選字。
 const SUFFIX: &str = "vrsfwlcb";
@@ -23,9 +21,7 @@ pub enum Key {
     Next,
     PageUp,
     PageDown,
-    /// 有自動完成的建議時採用，否則同 `Inert`
-    Tab,
-    /// 組字中應吞掉、否則放行的鍵（Home、Delete…）
+    /// 組字中應吞掉、否則放行的鍵（Tab、Home、Delete…）
     Inert,
 }
 
@@ -85,13 +81,6 @@ pub struct Session {
     candidates: Vec<Candidate>,
     selected: usize,
     pub full_width: bool,
-    /// 是否啟用自動完成
-    pub suggest: bool,
-    /// 自動完成優先參考的個人用詞
-    pub learned: Rc<Learned>,
-    /// 剛送出的連續漢字，只留最後幾個，給自動完成當前文
-    recent: String,
-    suggestion: Option<String>,
 }
 
 fn command_for(code: &str) -> Option<Command> {
@@ -153,32 +142,6 @@ impl Session {
         &self.candidates
     }
 
-    /// 按 Tab 會送出的詞
-    pub fn suggestion(&self) -> Option<&str> {
-        self.suggestion.as_deref()
-    }
-
-    /// 游標可能已經移動，或打了輸入法看不到的字：不再拿先前的字當前文。
-    pub fn forget(&mut self) {
-        self.recent.clear();
-    }
-
-    /// 應用程式會刪掉前一個字
-    pub fn backspace(&mut self) {
-        self.recent.pop();
-    }
-
-    /// 送出文字並記為前文；遇到漢字以外的字就從頭算。
-    fn commit(&mut self, text: String) -> Outcome {
-        for c in text.chars() {
-            if is_han(c) { self.recent.push(c) } else { self.recent.clear() }
-        }
-        while self.recent.chars().count() > suggest::CONTEXT {
-            self.recent.remove(0);
-        }
-        Outcome::commit(text)
-    }
-
     pub fn selected(&self) -> usize {
         self.selected
     }
@@ -206,7 +169,6 @@ impl Session {
     pub fn take_code(&mut self) -> String {
         let code = self.display();
         self.reset();
-        self.forget();
         code
     }
 
@@ -229,7 +191,7 @@ impl Session {
             return Outcome::eat();
         }
         self.reset();
-        self.commit(text)
+        Outcome::commit(text)
     }
 
     /// 列出查到的同音字；查無時維持原狀，讓使用者修改。
@@ -266,20 +228,13 @@ impl Session {
                     Outcome::eat()
                 }
                 Key::Letter { c, native } if self.full_width || !native => {
-                    self.commit(self.literal(c).to_string())
+                    Outcome::commit(self.literal(c).to_string())
                 }
                 Key::Char(c) if self.full_width => match to_full_width(c) {
-                    Some(c) => self.commit(c.to_string()),
+                    Some(c) => Outcome::commit(c.to_string()),
                     None => Outcome::pass(),
                 },
-                Key::Backspace => {
-                    self.backspace();
-                    Outcome::pass()
-                }
-                _ => {
-                    self.forget();
-                    Outcome::pass()
-                }
+                _ => Outcome::pass(),
             };
         }
         if self.mode == Mode::Phonetic
@@ -332,12 +287,6 @@ impl Session {
             Key::PageDown => {
                 if self.page() + 1 < self.page_count() {
                     self.select((self.page() + 1) * PAGE);
-                }
-            }
-            Key::Tab => {
-                if let Some(text) = self.suggestion.take() {
-                    self.reset();
-                    return self.commit(text);
                 }
             }
             Key::Inert => {}
@@ -438,7 +387,7 @@ impl Session {
         }
         let text = chosen.text.clone();
         self.reset();
-        let out = self.commit(text);
+        let out = Outcome::commit(text);
         self.set_code(table, c.to_string());
         out
     }
@@ -453,7 +402,7 @@ impl Session {
         }
         let text = format!("{}{}", chosen.text, self.literal(c));
         self.reset();
-        self.commit(text)
+        Outcome::commit(text)
     }
 
     /// 查無此字：當成正在打英文單字，數字與大寫字母直接接在後面。
@@ -490,9 +439,6 @@ impl Session {
                 .map(|text| Candidate { text, code: None })
                 .collect()
         };
-        self.suggestion = (self.suggest && self.mode == Mode::Normal && !code.is_empty())
-            .then(|| suggest::complete(table, &self.learned, &self.recent, &code))
-            .flatten();
         self.code = code;
     }
 }

@@ -1,13 +1,15 @@
 //! 無蝦米 TSF 文字服務（COM in-process server）。
 #![cfg(windows)]
 
+mod ai;
 mod attribute;
+mod bubble;
 mod candidate_ui;
 mod keys;
 mod langbar;
-mod learning;
 mod menu;
 mod menu_style;
+mod proofread;
 mod service;
 mod tables;
 mod window;

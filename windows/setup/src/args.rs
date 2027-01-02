@@ -61,9 +61,6 @@ pub enum Command {
     Run(Job),
     Check(Option<Choice>),
     Edit,
-    Learned,
-    Exclude,
-    Forget,
     Set { name: String, value: String },
     Status,
     Help,
@@ -72,7 +69,7 @@ pub enum Command {
 impl Command {
     /// 沒有加 `--silent` 時以視窗顯示結果
     pub fn has_window(&self) -> bool {
-        matches!(self, Command::Run(_) | Command::Edit | Command::Learned | Command::Exclude | Command::Forget)
+        matches!(self, Command::Run(_) | Command::Edit)
     }
 }
 
@@ -179,15 +176,12 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         ["uninstall"] => Command::Run(Job::Uninstall),
         ["check"] => Command::Check(choice.take()),
         ["edit"] => Command::Edit,
-        ["learned"] => Command::Learned,
-        ["exclude"] => Command::Exclude,
-        ["forget"] => Command::Forget,
         ["set", name, value] => Command::Set { name: name.into(), value: value.into() },
         ["set", ..] => return Err("用法：set <設定> <on|off>，或 set FontSize <12-48>".into()),
         ["status"] => Command::Status,
         ["help"] => Command::Help,
         [
-            "install" | "import" | "uninstall" | "check" | "edit" | "learned" | "exclude" | "forget" | "status" | "help",
+            "install" | "import" | "uninstall" | "check" | "edit" | "status" | "help",
             extra,
             ..,
         ] => return Err(unknown(extra)),
@@ -262,9 +256,6 @@ mod tests {
         // 輸入法選單用到的
         assert_eq!(user(&["import", "--pick"]).0, Command::Run(Job::Import(Some(Choice::Pick))));
         assert_eq!(user(&["edit"]).0, Command::Edit);
-        assert_eq!(user(&["learned"]).0, Command::Learned);
-        assert_eq!(user(&["exclude"]).0, Command::Exclude);
-        assert_eq!(user(&["forget"]).0, Command::Forget);
         let set = Command::Set { name: "FontSize".into(), value: "22".into() };
         assert_eq!(user(&["set", "FontSize", "22"]).0, set);
         for help in ["help", "--help", "-h", "/?"] {
@@ -275,7 +266,7 @@ mod tests {
 
     #[test]
     fn only_interactive_commands_open_windows() {
-        for name in ["install", "import", "uninstall", "edit", "learned", "exclude", "forget"] {
+        for name in ["install", "import", "uninstall", "edit"] {
             assert!(user(&[name]).0.has_window(), "{name}");
         }
         for line in [&["check"][..], &["status"], &["help"], &["set", "FontSize", "22"]] {

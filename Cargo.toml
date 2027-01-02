@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["engine", "shared", "windows/tip", "windows/setup", "windows/e2e", "macos"]
+members = ["engine", "shared", "windows/tip", "windows/setup", "windows/e2e", "windows/ai", "macos"]
 # `cargo test` 只跑任何平台都能測的：引擎，以及安裝程式的參數解析
 default-members = ["engine", "windows/setup"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 

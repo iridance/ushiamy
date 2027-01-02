@@ -30,8 +30,6 @@ This program will not transfer any information to other networked systems unless
 
 有蝦米沒有連網功能，不會把你輸入的內容傳送出去。字根表、自訂詞與設定只存在你的電腦上。
 
-Windows 版可以選擇開啟「從打字內容學習」（預設關閉），在你的電腦上累計常用的漢字詞，隨時可以檢視與清除。記錄的內容與保存方式見 [README](README.md#從打字內容學習)。
-
 ## 系統變更與移除
 
 Windows 版安裝時會要求系統管理員權限，把輸入法放進 `Program Files\Ushiamy`、向系統登錄，並加入目前使用者的語言清單。移除方式見 [README](README.md#移除)。
