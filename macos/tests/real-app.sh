@@ -84,7 +84,7 @@ for app in Safari "Google Chrome" "Microsoft Edge"; do
       "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
         --user-data-dir="$PWD/profile-$app" "file://$PWD/$file" >/dev/null 2>&1 &
     fi
-    sleep 7
+    sleep 10
     if [ "$page" = 網址列 ]; then
       key 37 "using command down"; typo "$app-$page"  # 結果看截圖與紀錄
       cat "$log"; killall "$app"; sleep 2; continue

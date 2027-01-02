@@ -3,7 +3,7 @@
 //! 呼叫應用程式（client）時可能重入，所以一律先放開 RefCell 借用再呼叫。
 
 use crate::menu::{self, Action};
-use crate::panel::{Model, Panel, Row};
+use crate::panel::{Model, Panel, Row, caret_rect};
 use crate::state::{Shared, shared};
 use crate::{files, input_source, keys};
 use block2::RcBlock;
@@ -230,12 +230,8 @@ impl Controller {
         let s = shared();
         s.active.replace(Some(Weak::from_retained(&self.retain())));
         let panel = s.panel.borrow_mut().get_or_insert_with(|| Rc::new(Panel::new(mtm, Box::new(clicked)))).clone();
-        let mut caret = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
-        let level: i32 = unsafe {
-            let _: Option<Retained<AnyObject>> =
-                msg_send![client, attributesForCharacterIndex: 0usize, lineHeightRectangle: &mut caret];
-            msg_send![client, windowLevel]
-        };
+        let mut caret = caret_rect(client);
+        let level: i32 = unsafe { msg_send![client, windowLevel] };
         if caret.origin != NSPoint::new(0.0, 0.0) {
             s.composed_at.set(Some(caret));
         } else {

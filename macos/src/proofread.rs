@@ -6,6 +6,7 @@
 use crate::bubble::Bubble;
 use crate::controller::{Controller, guard};
 use crate::keys;
+use crate::panel::{caret_rect, on_screen};
 use crate::state::shared;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -17,7 +18,7 @@ use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::rc::Rc;
 use ushiamy_engine::Lang;
-use ushiamy_engine::typo::{self, LOOK_BACK, Memory, TIMES, Typo, up_to};
+use ushiamy_engine::typo::{self, CUT, LOOK_BACK, Memory, TIMES, Typo, up_to};
 
 /// 最多記住幾處還沒檢查完的地方
 const PLACES: usize = 8;
@@ -29,6 +30,8 @@ const SLACK: usize = 8;
 const DRIFT: usize = 64;
 /// 提示出現後，多久看一次游標有沒有移走（秒）
 const WATCH: f64 = 0.2;
+/// 瀏覽器有時暫時讀不到文字，最多再試幾次
+const RETRY: u32 = 4;
 
 /// 剛打完、還沒檢查的地方，以 UTF-16 單位計
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +40,8 @@ struct Place {
     fresh: usize,
     /// 最後打的幾個字；空的代表不核對
     tail: String,
+    /// 連續幾次讀不到文字
+    missed: u32,
 }
 
 struct Tip {
@@ -63,6 +68,8 @@ enum Look {
     Shown,
     /// 有錯詞，但現在改了游標會跑掉
     Later,
+    /// 暫時讀不到文字
+    Missed,
     Nothing,
 }
 
@@ -100,8 +107,15 @@ fn text(client: &AnyObject, start: usize, end: usize) -> Option<String> {
     (all.len() == range.length).then(|| String::from_utf16_lossy(&all))
 }
 
+/// `end` 前面的文字。瀏覽器只提供游標附近的一小段，要太多就整個不給，所以逐次減少。
 fn before(client: &AnyObject, end: usize) -> Option<String> {
-    text(client, end.saturating_sub(LOOK_BACK), end)
+    if end <= LOOK_BACK && let Some(all) = text(client, 0, end) {
+        return Some(all);
+    }
+    [LOOK_BACK, 96, 64, 32, 16, 8, 4].into_iter().filter(|&n| n < end).find_map(|n| {
+        let part = text(client, end - n, end)?;
+        Some(if n < LOOK_BACK { format!("{CUT}{part}") } else { part })
+    })
 }
 
 /// 這個地方現在的位置；找不到剛打的字時是 None
@@ -132,11 +146,13 @@ fn replace(client: &AnyObject, start: usize, len: usize, text: &str) {
     let _: () = unsafe { msg_send![client, insertText: &*NSString::from_str(text), replacementRange: range] };
 }
 
-/// 錯詞在螢幕上的位置；應用程式沒有提供時是 None
-fn rect_of(client: &AnyObject, start: usize, len: usize) -> Option<NSRect> {
+/// 錯詞在螢幕上的位置。瀏覽器不提供，回傳的是沒有意義的數值，這時改用游標的位置；都沒有時是 None
+fn rect_of(mtm: MainThreadMarker, client: &AnyObject, start: usize, len: usize) -> Option<NSRect> {
     let range = NSRange::new(start, len);
-    let rect: NSRect = unsafe { msg_send![client, firstRectForCharacterRange: range, actualRange: null_mut::<NSRange>()] };
-    (rect.size.height > 0.0 && rect.origin.x.is_finite() && rect.origin.y.is_finite()).then_some(rect)
+    let word: NSRect = unsafe { msg_send![client, firstRectForCharacterRange: range, actualRange: null_mut::<NSRange>()] };
+    let caret = || caret_rect(client);
+    let sane = |r: &NSRect| (4.0..1000.0).contains(&r.size.height) && on_screen(mtm, r.origin);
+    Some(word).filter(sane).or_else(|| Some(caret()).filter(sane)).or_else(|| shared().composed_at.get().filter(sane))
 }
 
 /// 暫時：記錄應用程式回報的座標
@@ -221,6 +237,7 @@ impl Proofread {
             let gap = at.abs_diff(last.end + count);
             if at >= last.end && gap <= SLACK {
                 last.end = at;
+                last.missed = 0;
                 last.fresh = (last.fresh + count + gap).min(LOOK_BACK);
                 let joined = if gap == 0 { format!("{}{typed}", last.tail) } else { typed.into() };
                 last.tail = last_chars(joined);
@@ -237,7 +254,7 @@ impl Proofread {
         if places.len() >= PLACES {
             places.remove(0);
         }
-        places.push(Place { end: at, fresh: count.min(LOOK_BACK), tail: last_chars(typed.into()) });
+        places.push(Place { end: at, fresh: count.min(LOOK_BACK), tail: last_chars(typed.into()), missed: 0 });
     }
 
     /// 即將刪掉游標 `at` 前的一個字，`text` 是游標前的文字
@@ -359,12 +376,20 @@ impl Controller {
         }
         // 先看最近打的；一處檢查完就換下一處
         let places = p.places.borrow().clone();
+        let mut again = false;
         for place in places.iter().rev() {
             match self.proofread_look(&client, place, selected.location) {
                 Look::Shown => return,
                 Look::Later => {}
-                Look::Nothing => p.places.borrow_mut().retain(|other| other != place),
+                Look::Missed if place.missed < RETRY => {
+                    again = true;
+                    p.places.borrow_mut().iter_mut().filter(|other| *other == place).for_each(|p| p.missed += 1);
+                }
+                Look::Missed | Look::Nothing => p.places.borrow_mut().retain(|other| other != place),
             }
+        }
+        if again {
+            self.proofread_wait();
         }
     }
 
@@ -374,8 +399,8 @@ impl Controller {
         let length: isize = unsafe { msg_send![client, length] };
         let end = settle(client, place);
         log!("檢查 估計={} 實際={end:?} 游標={caret} 剛打={} 全長={length} 讀到={:?}", place.end, place.fresh, before(client, place.end).map(|t| units(&t)));
-        let Some(end) = end else { return Look::Nothing };
-        let Some(text) = before(client, end) else { return Look::Nothing };
+        let Some(end) = end else { return Look::Missed };
+        let Some(text) = before(client, end) else { return Look::Missed };
         p.memory.borrow_mut().prune(&text, false);
         // 先提示還沒看過的，都看過了再回頭提示略過的
         let found = (0..TIMES).find_map(|times| typo::find(&text, place.fresh, |t| p.memory.borrow().skips(&text, t, times)));
@@ -387,7 +412,8 @@ impl Controller {
             return Look::Later;
         }
         debug(client, at, len, caret);
-        let (Some(rect), Some(mtm)) = (rect_of(client, at, len), MainThreadMarker::new()) else { return Look::Nothing };
+        let Some(mtm) = MainThreadMarker::new() else { return Look::Nothing };
+        let Some(rect) = rect_of(mtm, client, at, len) else { return Look::Nothing };
         let level: i32 = unsafe { msg_send![client, windowLevel] };
         let bubble = p.bubble.borrow_mut().get_or_insert_with(|| Rc::new(Bubble::new(mtm, Box::new(clicked)))).clone();
         let size = s.settings.get().font_size.into();

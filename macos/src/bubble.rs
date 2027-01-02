@@ -131,6 +131,10 @@ impl Bubble {
         self.panel.isVisible()
     }
 
+    pub fn frame(&self) -> NSRect {
+        self.panel.frame()
+    }
+
     pub fn text(&self) -> String {
         self.view.ivars().shape.borrow().text.clone()
     }
