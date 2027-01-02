@@ -1311,7 +1311,7 @@ checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
 name = "ushiamy-ai"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ort",
  "tokenizers",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-e2e"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",
@@ -1333,11 +1333,11 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-engine"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "ushiamy-mac"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "block2",
  "objc2",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-setup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-shared"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "objc2-foundation",
  "windows",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "ushiamy-tip"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ushiamy-engine",
  "ushiamy-shared",

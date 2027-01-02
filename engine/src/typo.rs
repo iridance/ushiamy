@@ -3,7 +3,7 @@
 //! 字庫也收了單看詞無法判斷對錯的寫法，這裡只提示有把握的，寧可少改。
 
 use crate::words::is_word;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// 往前最多看幾個 UTF-16 單位
@@ -90,4 +90,86 @@ fn crosses(text: &[char], i: usize, j: usize) -> bool {
             len >= 2 && !inside && is_word(&text[a..b].iter().collect::<String>())
         })
     })
+}
+
+/// 沒理會提示、繼續打字時，同一處最多提示幾次
+pub const TIMES: u32 = 3;
+/// 最多記住幾處提示過的地方
+const REMEMBER: usize = 64;
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// 從 `text` 開頭到錯詞為止，以 `word` 取代錯詞
+pub fn up_to(text: &str, typo: &Typo, word: &str) -> Option<String> {
+    let all: Vec<u16> = text.encode_utf16().collect();
+    let at = all.len().checked_sub(typo.back)?;
+    Some(String::from_utf16_lossy(&all[..at]) + word)
+}
+
+/// 記下的 `seen` 是不是現在 `text` 裡的 `place`。文字夠長時，繼續打字會讓開頭往後移。
+fn is_same(seen: &str, place: &str, text: &str) -> bool {
+    seen == place || units(text) >= LOOK_BACK && seen.ends_with(place)
+}
+
+/// 提示過與關掉的錯詞
+#[derive(Default)]
+pub struct Memory {
+    /// 提示過的地方與次數。記的是從取到的文字開頭到那個詞為止，別處的同一個詞才不會被擋住
+    seen: Vec<(String, u32)>,
+    /// 按 Esc 關掉的錯詞，之後不再提示
+    dismissed: HashSet<String>,
+}
+
+impl Memory {
+    /// 這個詞關掉過，或這一處提示超過 `times` 次
+    pub fn skips(&self, text: &str, typo: &Typo, times: u32) -> bool {
+        if self.dismissed.contains(&typo.wrong) {
+            return true;
+        }
+        let Some(place) = up_to(text, typo, &typo.wrong) else { return true };
+        self.seen.iter().any(|(s, n)| *n > times && is_same(s, &place, text))
+    }
+
+    /// 記下這一處又提示了一次
+    pub fn count(&mut self, place: String, text: &str) {
+        if let Some((_, n)) = self.seen.iter_mut().find(|(s, _)| is_same(s, &place, text)) {
+            *n += 1;
+            return;
+        }
+        if self.seen.len() >= REMEMBER {
+            self.seen.remove(0);
+        }
+        self.seen.push((place, 1));
+    }
+
+    /// 改好之後：後面各處的開頭跟著變，改好的詞也不要再建議改回去
+    pub fn replaced(&mut self, old: &str, new: String) {
+        self.seen.retain(|(s, _)| s != old);
+        for (s, _) in self.seen.iter_mut() {
+            if let Some(rest) = s.strip_prefix(old) {
+                *s = format!("{new}{rest}");
+            }
+        }
+        self.seen.push((new, TIMES));
+    }
+
+    /// 已經改掉或送出的地方不用再記，重打時才會從頭提示。文字太長時看不到開頭，無法判斷。
+    pub fn prune(&mut self, text: &str, erasing: bool) {
+        if units(text) < LOOK_BACK {
+            // 在後面的地方：正在刪就不算了，否則可能只是游標在前面
+            let after = |s: &str| !erasing && !text.is_empty() && s.starts_with(text);
+            self.seen.retain(|(s, _)| after(s) || text.starts_with(s.as_str()) && !(erasing && s == text));
+        }
+    }
+
+    pub fn dismiss(&mut self, wrong: String) {
+        self.dismissed.insert(wrong);
+    }
+
+    /// 換了輸入位置。關掉的詞仍然記得
+    pub fn forget_places(&mut self) {
+        self.seen.clear();
+    }
 }

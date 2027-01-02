@@ -21,14 +21,14 @@ use ushiamy_engine::{Command, Outcome, PAGE, Session};
 
 #[derive(Default)]
 pub struct State {
-    session: RefCell<Session>,
+    pub(crate) session: RefCell<Session>,
     /// 文件裡目前有我們的組字文字
     marked: Cell<bool>,
 }
 
 /// panic 不可穿過 Objective-C，Objective-C 例外也不可穿過 `catch_unwind`（會直接當掉）。
 /// 出錯時記錄下來並當成沒處理，讓應用程式照常收到按鍵。
-fn guard<T: Default>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn guard<T: Default>(f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(|| exception::catch(AssertUnwindSafe(f)))) {
         Ok(Ok(value)) => value,
         Ok(Err(e)) => {
@@ -78,7 +78,10 @@ define_class!(
 
         #[unsafe(method(deactivateServer:))]
         fn deactivate_server(&self, client: Option<&AnyObject>) {
-            guard(|| self.cancel(client));
+            guard(|| {
+                self.cancel(client);
+                shared().proofread.reset();
+            });
         }
 
         /// 使用者點了別處等，應用程式要求結束組字
@@ -117,6 +120,15 @@ define_class!(
 
 impl Controller {
     fn key_down(&self, event: &NSEvent, client: &AnyObject) -> bool {
+        if self.proofread_key(client, event) {
+            return true;
+        }
+        let handled = self.press(event, client);
+        self.proofread_wait();
+        handled
+    }
+
+    fn press(&self, event: &NSEvent, client: &AnyObject) -> bool {
         let (s, flags) = (shared(), event.modifierFlags());
         if keys::has_modifier(flags) {
             return false;
@@ -180,6 +192,9 @@ impl Controller {
             };
         }
         self.show(client);
+        if let Some(text) = commit {
+            self.proofread_typed(client, text);
+        }
     }
 
     fn model(&self) -> Model {
@@ -260,6 +275,8 @@ impl Controller {
 
     fn activate(&self, client: Option<&AnyObject>) {
         let s = shared();
+        s.proofread.reset();
+        s.refresh_words();
         if let Some(client) = client {
             // 字根以美式鍵盤為準，不受使用者其他鍵盤配置影響
             let layout = NSString::from_str("com.apple.keylayout.ABC");
@@ -286,16 +303,13 @@ impl Controller {
             Action::FullWidth => s.full_width.set(!s.full_width.get()),
             Action::Set(switch, on) => s.set_switch(switch, on),
             Action::FontSize(size) => s.set_font_size(size),
+            Action::Delay(ms) => s.set_proofread_delay(ms),
             Action::Import => later(import),
-            Action::Reimport => later(|| {
-                if let Some(path) = files::last_source() {
-                    report(&files::import(&path));
-                }
-            }),
             Action::UserDict => {
                 let path = files::user_dict();
                 if !path.exists() {
-                    let _ = std::fs::write(&path, "# 每行：字碼 空白 字詞。存檔後從輸入法選單選「套用自訂詞」。\n");
+                    let _ = std::fs::create_dir_all(files::root());
+                    let _ = std::fs::write(&path, "# 每行：字碼 空白 字詞。存檔後切換視窗就生效。\n");
                 }
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
                 NSWorkspace::sharedWorkspace().openURL(&url);

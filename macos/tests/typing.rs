@@ -17,21 +17,19 @@ fn main() {
 mod mac {
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, NSObject};
-    use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
+    use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
     use objc2_app_kit::*;
     use objc2_foundation::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
+    use ushiamy_mac::bubble::Bubble;
     use ushiamy_mac::controller::Controller;
     use ushiamy_mac::panel::{Model, Panel, Row};
     use ushiamy_mac::{files, state::shared};
     use ushiamy_engine::Lang;
     use ushiamy_shared::Switch;
 
-    #[derive(Default)]
-    struct Document {
-        text: RefCell<String>,
-        marked: RefCell<String>,
-    }
+    /// 用真正的文字元件當文件，取代文字與游標的行為才會和應用程式相同
+    struct Document(Retained<NSTextView>);
 
     define_class!(
         #[unsafe(super(NSObject))]
@@ -41,14 +39,37 @@ mod mac {
 
         impl Client {
             #[unsafe(method(insertText:replacementRange:))]
-            fn insert(&self, text: &NSString, _range: NSRange) {
-                self.ivars().marked.borrow_mut().clear();
-                self.ivars().text.borrow_mut().push_str(&text.to_string());
+            fn insert(&self, text: &NSString, range: NSRange) {
+                let _: () = unsafe { msg_send![&*self.ivars().0, insertText: text, replacementRange: range] };
             }
 
             #[unsafe(method(setMarkedText:selectionRange:replacementRange:))]
-            fn mark(&self, text: &NSString, _selection: NSRange, _range: NSRange) {
-                self.ivars().marked.replace(text.to_string());
+            fn mark(&self, text: &NSString, selection: NSRange, range: NSRange) {
+                let _: () = unsafe {
+                    msg_send![&*self.ivars().0, setMarkedText: text, selectedRange: selection, replacementRange: range]
+                };
+            }
+
+            #[unsafe(method(selectedRange))]
+            fn selected_range(&self) -> NSRange {
+                NSTextInputClient::selectedRange(&*self.ivars().0)
+            }
+
+            #[unsafe(method(length))]
+            fn length(&self) -> isize {
+                self.ivars().0.string().length() as isize
+            }
+
+            #[unsafe(method_id(attributedSubstringFromRange:))]
+            fn substring(&self, range: NSRange) -> Option<Retained<NSAttributedString>> {
+                let text = self.ivars().0.string();
+                (range.location + range.length <= text.length())
+                    .then(|| NSAttributedString::from_nsstring(&text.substringWithRange(range)))
+            }
+
+            #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+            fn first_rect(&self, range: NSRange, _actual: *mut NSRange) -> NSRect {
+                NSRect::new(NSPoint::new(200.0 + 18.0 * range.location as f64, 400.0), NSSize::new(36.0, 20.0))
             }
 
             #[unsafe(method_id(attributesForCharacterIndex:lineHeightRectangle:))]
@@ -68,9 +89,48 @@ mod mac {
     );
 
     impl Client {
-        fn new() -> Retained<Client> {
+        fn new(mtm: MainThreadMarker) -> Retained<Client> {
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 200.0));
+            let view = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
             let this: Allocated<Client> = Client::alloc();
-            unsafe { msg_send![super(this.set_ivars(Document::default())), init] }
+            unsafe { msg_send![super(this.set_ivars(Document(view))), init] }
+        }
+
+        fn set(&self, text: &str) {
+            let view = &self.ivars().0;
+            view.setString(&NSString::from_str(text));
+            self.select(text.encode_utf16().count(), 0);
+        }
+
+        fn select(&self, at: usize, length: usize) {
+            self.ivars().0.setSelectedRange(NSRange::new(at, length));
+        }
+
+        /// 應用程式自己處理的按鍵
+        fn native(&self, text: &str) {
+            let view = &self.ivars().0;
+            match text {
+                "\u{7f}" => unsafe { msg_send![&**view, deleteBackward: None::<&AnyObject>] },
+                "\r" => unsafe { msg_send![&**view, insertNewline: None::<&AnyObject>] },
+                _ => {
+                    let none = NSRange::new(NSNotFound as usize, 0);
+                    unsafe { msg_send![&**view, insertText: &*NSString::from_str(text), replacementRange: none] }
+                }
+            }
+        }
+
+        /// 文件內容，組字中的文字放在 [] 裡
+        fn content(&self) -> String {
+            let view = &self.ivars().0;
+            let text = view.string().to_string();
+            let marked: NSRange = unsafe { msg_send![&**view, markedRange] };
+            if marked.location == NSNotFound as usize || marked.length == 0 {
+                return text;
+            }
+            let all: Vec<u16> = text.encode_utf16().collect();
+            let (from, to) = (marked.location, marked.location + marked.length);
+            let part = |r: &[u16]| String::from_utf16_lossy(r);
+            format!("{}[{}]{}", part(&all[..from]), part(&all[from..to]), part(&all[to..]))
         }
     }
 
@@ -113,7 +173,7 @@ mod mac {
             };
             let (text, plain) = (text.to_string(), plain.to_string());
             if !self.event(NSEventType::KeyDown, flags, &text, &plain, code) && !extra.contains(NSEventModifierFlags::Command) {
-                self.client.ivars().text.borrow_mut().push_str(&text);
+                self.client.native(&text);
             }
         }
 
@@ -132,13 +192,30 @@ mod mac {
 
         /// 比對文件內容（組字中的文字放在 [] 裡），然後清空。
         fn expect(&self, name: &str, want: &str) {
-            let doc = self.client.ivars();
-            let marked = doc.marked.borrow().clone();
-            let mut got = doc.text.take();
-            if !marked.is_empty() {
-                got += &format!("[{marked}]");
-            }
+            let got = self.client.content();
+            self.client.set("");
             self.check(name, got.as_str(), want);
+        }
+
+        fn activate(&self) {
+            let _: () = unsafe { msg_send![&*self.controller, activateServer: &*self.client] };
+        }
+
+        /// 換到新的輸入位置，文件裡已經有 `text`
+        fn open(&self, text: &str) {
+            self.client.set(text);
+            self.activate();
+        }
+
+        /// 停頓一下，檢查出現的提示
+        fn tip(&self, name: &str, want: Option<&str>) {
+            pause();
+            self.check(name, shared().proofread.shown().as_deref(), want);
+        }
+
+        fn caret(&self, name: &str, want: usize) {
+            let range = NSTextInputClient::selectedRange(&*self.client.ivars().0);
+            self.check(name, (range.location, range.length), (want, 0));
         }
     }
 
@@ -146,8 +223,118 @@ mod mac {
         shared().panel.borrow().as_ref().is_some_and(|p| p.is_visible())
     }
 
-    fn shot(panel: &Panel, dir: &str, name: &str) {
-        let view = panel.view();
+    /// 比測試用的停頓時間（0.1 秒）與查看游標的間隔（0.2 秒）加起來長
+    fn pause() {
+        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.5));
+    }
+
+    /// 錯字修正：「己經」應為「已經」
+    fn proofread(app: &App) {
+        const TIP: Option<&str> = Some("己經 → 已經");
+        app.open("");
+        app.typing("c d e ");
+        app.tip("停頓後提示", TIP);
+        app.typing(" ");
+        app.check("套用後收起提示", shared().proofread.shown(), None);
+        app.caret("套用後游標回到原位", 3);
+        app.tip("改好後不再提示", None);
+        app.expect("空白鍵套用", "已經了");
+
+        app.open("");
+        app.typing("c d ");
+        pause();
+        app.typing(" e ");
+        app.expect("套用後接著打字", "已經了");
+
+        app.open("");
+        app.typing("c d ");
+        for n in 1..=3 {
+            app.tip(&format!("略過後再提示，第 {n} 次"), TIP);
+            app.typing("e");
+            app.check("打字就收起提示", shared().proofread.shown(), None);
+            app.typing(" ");
+        }
+        app.tip("同一處最多提示三次", None);
+
+        app.open("前面的字");
+        app.typing("c d ");
+        app.client.select(2, 0);
+        app.tip("游標移走後仍檢查", TIP);
+        app.client.select(3, 0);
+        app.tip("再移動時重新提示", TIP);
+        app.typing(" ");
+        app.caret("套用別處的錯字，游標不動", 3);
+        app.expect("套用別處的錯字", "前面的字已經");
+
+        app.open("");
+        app.typing("c d \r");
+        app.tip("剛換行時先不提示", None);
+        app.typing("e ");
+        app.tip("換行後接著打字就提示", TIP);
+        app.typing(" ");
+        app.caret("換行後套用，游標回到原位", 4);
+        app.expect("換行後套用", "已經\n了");
+
+        app.open("");
+        app.typing("c d e \u{7f}");
+        app.tip("刪字後仍檢查", TIP);
+        app.client.select(0, 1);
+        app.tip("選取文字時不提示", None);
+
+        app.open("");
+        app.typing("c d ");
+        pause();
+        app.client.set("換掉了");
+        app.typing(" ");
+        app.expect("文字變了就照常輸入空白", "換掉了 ");
+
+        app.open("");
+        app.typing("c d , c d ");
+        pause();
+        app.typing(" ");
+        app.tip("依序提示下一個", TIP);
+        let click = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseDown, NSPoint::new(5.0, 5.0), NONE, 0.0, 0, None, 0, 1, 1.0,
+        ).expect("建立事件");
+        let bubble = shared().proofread.bubble().expect("氣泡");
+        bubble.view().mouseDown(&click);
+        app.expect("點氣泡套用", "已經，已經");
+
+        app.open("");
+        app.typing("c d ");
+        pause();
+        app.typing("\u{1b}");
+        app.check("Esc 收起提示", shared().proofread.shown(), None);
+        app.typing("e c d ");
+        app.tip("Esc 之後不再提示這個詞", None);
+        app.expect("Esc 不影響文字", "己經了己經");
+    }
+
+    fn user_words(app: &App) {
+        let file = files::user_dict();
+        std::fs::write(&file, "zz 新詞\n").expect("自訂詞");
+        app.open("");
+        app.typing("zz ");
+        app.expect("自訂詞存檔後切換視窗就生效", "新詞");
+        std::fs::write(&file, "zz 另一個詞\n").expect("自訂詞");
+        app.activate();
+        app.typing("zz ");
+        app.expect("刪掉的自訂詞不再出現", "另一個詞");
+
+        // 0.4.0 以前：自訂詞編進字根表，source.txt 只有一行
+        let cin = files::root().join("test.cin");
+        let old = ushiamy_engine::source::compile_cin(&cin, "zy 舊詞", &[]).expect("舊字根表");
+        old.write(&files::tables()).expect("寫入");
+        std::fs::write(files::root().join("source.txt"), cin.to_string_lossy().as_bytes()).expect("寫入");
+        files::separate_words();
+        shared().reload_table();
+        app.typing("zy1");
+        app.check("升級後清掉編進去的自訂詞", app.client.content().contains("舊詞"), false);
+        app.typing("\u{1b}");
+        app.client.set("");
+    }
+
+    fn shot(view: &NSView, dir: &str, name: &str) {
         let rep = view.bitmapImageRepForCachingDisplayInRect(view.bounds()).expect("點陣圖");
         view.cacheDisplayInRect_toBitmapImageRep(view.bounds(), &rep);
         let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) };
@@ -166,9 +353,13 @@ mod mac {
             for (name, model) in [("list", &list), ("notice", &notice)] {
                 let panel = Panel::new(mtm, Box::new(|_| {}));
                 panel.show(mtm, model.clone(), at, 0);
-                shot(&panel, dir, &format!("{name}-{theme}"));
+                shot(panel.view(), dir, &format!("{name}-{theme}"));
                 panel.hide();
             }
+            let bubble = Bubble::new(mtm, Box::new(|| {}));
+            bubble.show(mtm, "己經 → 已經".into(), 18.0, at, 0);
+            shot(bubble.view(), dir, &format!("bubble-{theme}"));
+            bubble.hide();
         }
     }
 
@@ -180,12 +371,12 @@ mod mac {
         std::fs::create_dir_all(&home).expect("暫存目錄");
         unsafe { std::env::set_var("USHIAMY_HOME", &home) }; // 還沒有其他執行緒
         let cin = home.join("test.cin");
-        std::fs::write(&cin, "%chardef begin\na 對\na 錯\nna 測\nnab 試\nab 測\n, ，\n,, 「\n%chardef end\n").expect("字根表");
+        std::fs::write(&cin, "%chardef begin\na 對\na 錯\nna 測\nnab 試\nab 測\nc 己\nd 經\ne 了\n, ，\n,, 「\n%chardef end\n").expect("字根表");
         let report = files::import(&cin).expect("匯入");
         println!("{}", report.join("\n"));
 
         println!("建立 controller");
-        let client = Client::new();
+        let client = Client::new(mtm);
         let controller: Option<Retained<Controller>> = unsafe {
             msg_send![Controller::alloc(), initWithServer: None::<&AnyObject>, delegate: None::<&AnyObject>, client: None::<&AnyObject>] // IMKit 只收自己的代理物件
         };
@@ -198,7 +389,8 @@ mod mac {
         println!("設定");
         // 不受這台電腦目前設定影響
         shared().set_switch(Switch::ShiftLowercase, false);
-        let _: () = unsafe { msg_send![&*app.controller, activateServer: &*app.client] };
+        shared().set_switch(Switch::Proofread, false);
+        app.activate();
 
         app.typing("na");
         app.check("顯示候選窗", panel_visible(), true);
@@ -252,18 +444,38 @@ mod mac {
         let checked = |title: &str| {
             menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目").state() == NSControlStateValueOn
         };
-        let common = "全形（Shift+空白鍵）|Shift+字母輸出小寫英文|提示簡碼（,,SP）||候選字大小|小|中|大|特大||\
-                      編輯自訂詞…|套用自訂詞|匯入字根表…";
-        app.check("只有繁體時不列出模式", titles(), common.to_string());
-        pick("Shift+字母輸出小寫英文");
+        // 和 Windows 版的右鍵選單相同，子選單改成小標題
+        let all = format!(
+            "繁體中文|簡體中文|打繁出簡|日文||全形（Shift+空白鍵）|SHIFT輸出|大寫英文 (A)|小寫英文 (a)||\
+             候選字大小|小|中|大|特大|提示字碼|簡碼|注音||\
+             錯字修正 (beta)|顯示提示（空白鍵）|停 0.3 秒|停 0.5 秒|停 0.8 秒||編輯自訂詞…|匯入字根表…||版本 {}",
+            env!("CARGO_PKG_VERSION"),
+        );
+        app.check("選單內容", titles(), all.clone());
+        // 沒有動作的項目由系統顯示成灰色
+        let usable = |title: &str| menu().itemWithTitle(&NSString::from_str(title)).expect("選單項目").action().is_some();
+        app.check("沒匯入的呈灰色", ["繁體中文", "日文", "注音"].map(usable), [true, false, false]);
+        pick("小寫英文 (a)");
         app.check("選單可改設定", shared().settings.get().shift_lowercase, true);
-        app.check("選單顯示勾選", checked("Shift+字母輸出小寫英文"), true);
-        pick("Shift+字母輸出小寫英文");
-        app.check("再選一次即關閉", shared().settings.get().shift_lowercase, false);
+        app.check("選單顯示勾選", checked("小寫英文 (a)"), true);
+        pick("大寫英文 (A)");
+        app.check("選單可改回來", shared().settings.get().shift_lowercase, false);
         let hints = shared().hints.get();
         app.typing(",,sp");
         app.expect("簡碼指令不輸出文字", "");
-        app.check("指令改變後選單跟著變", (shared().hints.get(), checked("提示簡碼（,,SP）")), (!hints, !hints));
+        app.check("指令改變後選單跟著變", (shared().hints.get(), checked("簡碼")), (!hints, !hints));
+
+        app.open("");
+        app.typing("c d ");
+        app.tip("關閉時不提示", None);
+        pick("顯示提示（空白鍵）");
+        pick("停 0.3 秒");
+        app.check("選單可改停頓時間", (shared().settings.get().proofread_delay, checked("停 0.3 秒")), (300, true));
+        shared().set_proofread_delay(100);
+        proofread(&app);
+        pick("顯示提示（空白鍵）");
+        app.open("");
+        user_words(&app);
 
         // 選單開著時多了一種字根表，原本的項目仍要對到同一個動作
         let old = menu().itemWithTitle(&NSString::from_str("特大")).expect("選單項目");
@@ -271,7 +483,7 @@ mod mac {
         std::fs::copy(tables.join(Lang::Traditional.file_name()), tables.join(Lang::Japanese.file_name())).expect("複製");
         let _: () = unsafe { msg_send![&*app.controller, menuPicked: &*old] };
         app.check("內容改變後項目不會對錯", shared().settings.get().font_size, 28);
-        app.check("有兩種字根表時列出模式", titles(), format!("繁體中文|日文||{common}"));
+        app.check("匯入後就能選", (titles(), usable("日文")), (all, true));
         pick("日文");
         app.check("選單可切換模式", shared().lang.get(), Lang::Japanese);
 

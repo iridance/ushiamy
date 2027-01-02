@@ -4,6 +4,8 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags};
 use ushiamy_engine::Key;
 
 pub const SPACE: u16 = 49;
+pub const BACKSPACE: u16 = 51;
+pub const ESCAPE: u16 = 53;
 
 pub fn has_modifier(flags: Flags) -> bool {
     flags.intersects(Flags::Command | Flags::Control | Flags::Option)
@@ -27,8 +29,8 @@ pub fn translate(event: &NSEvent, lowercase: bool) -> Option<Key> {
     Some(match event.keyCode() {
         SPACE => Key::Space,
         36 | 76 => Key::Enter,
-        51 => Key::Backspace,
-        53 => Key::Escape,
+        BACKSPACE => Key::Backspace,
+        ESCAPE => Key::Escape,
         123 | 126 => Key::Prev,
         124 | 125 => Key::Next,
         116 => Key::PageUp,

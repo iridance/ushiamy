@@ -1,6 +1,7 @@
 //! 字根表與自訂詞的位置、匯入。
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use ushiamy_engine::source::{self, Compiled};
 use ushiamy_engine::{Lang, PHONETICS_FILE};
 
@@ -28,14 +29,32 @@ pub fn has_phonetics() -> bool {
     tables().join(PHONETICS_FILE).exists()
 }
 
-/// 記住上次匯入的檔案，改了自訂詞才能重新匯入。
+/// 最後修改時間與大小，用來判斷自訂詞檔有沒有改過
+pub type Stamp = (Option<SystemTime>, u64);
+
+pub fn words_stamp() -> Option<Stamp> {
+    let meta = std::fs::metadata(user_dict()).ok()?;
+    Some((meta.modified().ok(), meta.len()))
+}
+
+/// 記下匯入的檔案；第二行代表自訂詞沒有編進字根表
 fn source_note() -> PathBuf {
     root().join("source.txt")
 }
+const SEPARATE: &str = "自訂詞另外載入";
 
-pub fn last_source() -> Option<PathBuf> {
-    let path = PathBuf::from(std::fs::read_to_string(source_note()).ok()?.trim());
-    path.is_file().then_some(path)
+/// 0.4.0 以前把自訂詞編進字根表，刪掉的詞會一直留著，所以從原本的檔案重新匯入一次。
+/// 原本的檔案已經不在時維持原狀。
+pub fn separate_words() {
+    let Ok(note) = std::fs::read_to_string(source_note()) else { return };
+    let mut lines = note.lines();
+    let path = PathBuf::from(lines.next().unwrap_or_default().trim());
+    if lines.next().is_none()
+        && path.is_file()
+        && let Err(e) = import(&path)
+    {
+        eprintln!("Ushiamy：無法重新匯入 {}：{e}", path.display());
+    }
 }
 
 /// 官方 macOS 版嘸蝦米內附的字根表
@@ -64,16 +83,16 @@ pub fn ensure_table() -> bool {
 
 /// 匯入 `liu-uni.tab` 或 `.cin`，成功時回傳給使用者看的說明。
 pub fn import(path: &Path) -> Result<Vec<String>, String> {
-    let user = source::read_user_file(&user_dict());
+    // 自訂詞在載入時才加入，改了不必重新匯入
     let beside = [path.to_path_buf()];
     let compiled: Compiled = if source::is_cin(path) {
-        source::compile_cin(path, &user, &beside)?
+        source::compile_cin(path, "", &beside)?
     } else {
-        source::compile_tab(path, &user, &beside)?
+        source::compile_tab(path, "", &beside)?
     };
     compiled
         .write(&tables())
-        .and_then(|()| std::fs::write(source_note(), path.to_string_lossy().as_bytes()))
+        .and_then(|()| std::fs::write(source_note(), format!("{}\n{SEPARATE}\n", path.display())))
         .map_err(|e| format!("無法寫入 {}：{e}", tables().display()))?;
     Ok(compiled.report)
 }
