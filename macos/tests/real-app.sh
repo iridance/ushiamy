@@ -73,10 +73,9 @@ t.focus(); getSelection().selectAllChildren(last); getSelection().collapseToEnd(
 t.oninput = () => document.title = last.innerText;
 </script>
 END
-log=~/Library/"Application Support"/Ushiamy/debug.txt
 for app in Safari "Google Chrome" "Microsoft Edge"; do
   for page in page editor 網址列; do
-    echo "== $app $page"; : > "$log"
+    echo "== $app $page"
     file=$page.html; [ "$page" = 網址列 ] && file=page.html
     if [ "$app" = Safari ]; then
       open -a Safari "$file"
@@ -86,14 +85,13 @@ for app in Safari "Google Chrome" "Microsoft Edge"; do
     fi
     sleep 10
     if [ "$page" = 網址列 ]; then
-      key 37 "using command down"; typo "$app-$page"  # 結果看截圖與紀錄
-      cat "$log"; killall "$app"; sleep 2; continue
+      key 37 "using command down"; typo "$app-$page"  # 結果看截圖
+      killall "$app"; sleep 2; continue
     fi
     typo "$app-$page"
     title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
     echo "${app} ${page}：$title"
     case $title in *已經了*) ;; *) echo "FAIL $app $page"; status=1;; esac
-    cat "$log"
     killall "$app"; sleep 2
   done
 done

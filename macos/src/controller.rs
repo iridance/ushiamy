@@ -296,7 +296,6 @@ impl Controller {
 
     pub fn run(&self, action: Action) {
         let s = shared();
-        crate::proofread::log(format_args!("選單 {action:?}"));
         match action {
             Action::Lang(lang) => s.set_lang(lang),
             Action::FullWidth => s.full_width.set(!s.full_width.get()),
