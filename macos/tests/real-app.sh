@@ -64,16 +64,21 @@ cat > page.html <<'END'
 <meta charset=utf-8><textarea id=t autofocus style="font-size:24px;margin:150px;width:600px;height:200px"></textarea>
 <script>t.oninput = () => document.title = t.value</script>
 END
-for app in ${APPS:-Safari}; do
-  echo "== $app"
-  [ "$app" = Safari ] && open -a Safari page.html || open -a "$app" --args --no-first-run --no-default-browser-check --use-mock-keychain "file://$PWD/page.html"
-  sleep 8
-  [ "$app" = Safari ] && at 500 420
+log=~/Library/"Application Support"/Ushiamy/debug.txt
+for app in Safari "Google Chrome" "Microsoft Edge"; do
+  echo "== $app"; : > "$log"
+  if [ "$app" = Safari ]; then
+    open -a Safari page.html
+  else
+    "/Applications/$app.app/Contents/MacOS/$app" --no-first-run --no-default-browser-check --use-mock-keychain \
+      --user-data-dir="$PWD/profile-$app" "file://$PWD/page.html" >/dev/null 2>&1 &
+  fi
+  sleep 8; shot "$app-開啟"
   typo "$app"
   title=$(osa -e "tell application \"System Events\" to get name of windows of process \"$app\"")
   echo "${app}：$title"
   case $title in *已經了*) ;; *) echo "FAIL $app"; status=1;; esac
+  cat "$log"
   killall "$app"; sleep 1
 done
-cat ~/Library/"Application Support"/Ushiamy/debug.txt 2>/dev/null
 exit $status
