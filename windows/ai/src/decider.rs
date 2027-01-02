@@ -4,7 +4,7 @@ use crate::lexicon::{Edit, Lexicon};
 
 /// 估計的機率高於這個才提示
 const SURE: f64 = 0.7;
-/// 蝦米拼錯的候選多半和原字毫無關聯，要更有把握
+/// 錯拼字的候選多半和原字毫無關聯，要更有把握
 const SURE_SLIP: f64 = 0.8;
 const FEATURES: usize = 9;
 
@@ -21,7 +21,7 @@ pub fn choose(lexicon: &Lexicon, text: &[char], scored: &[(f64, Edit)]) -> Vec<E
         .iter()
         .enumerate()
         .map(|(n, (gain, e))| {
-            // 沒有其他候選時，和「不改」比。權重學的時候沒有拼錯的候選，所以其他候選不和它們比
+            // 沒有其他候選時，和「不改」比。權重學的時候沒有錯拼字的候選，所以其他候選不和它們比
             let best = |here: bool| {
                 scored
                     .iter()
